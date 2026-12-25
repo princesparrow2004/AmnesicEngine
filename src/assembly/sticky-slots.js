@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-function identityFor(window){return createHash('sha256').update(window.conversationId+'\0'+window.messages.map(m=>m.sourceMessageId).join('\0')).digest('hex');}
+function identityFor(window){const ids=Array.isArray(window.anchorMessageIds)&&window.anchorMessageIds.length?[...window.anchorMessageIds].sort():window.messages.map(m=>m.sourceMessageId);return createHash('sha256').update(window.conversationId+'\0'+ids.join('\0')).digest('hex');}
 function estimateTokens(window){return Math.max(1,Math.ceil(window.messages.reduce((n,m)=>n+m.content.length+m.speaker.length,0)/4));}
 function loadMessages(db,slot){
  const ids=JSON.parse(slot.message_ids_json);if(!ids.length)return [];
@@ -18,7 +18,7 @@ export function assembleStickySlots(db,{conversationId,candidates=[],generationT
  if(!Number.isInteger(slotCount)||slotCount<1)throw new RangeError('slotCount must be a positive integer.');
  if(!Number.isInteger(ttl)||ttl<1)throw new RangeError('ttl must be a positive integer.');
  if(!Number.isFinite(maxTokens)||maxTokens<1)throw new RangeError('maxTokens must be positive.');
- const actions={retained:[],added:[],replaced:[],expired:[],invalidated:[]};
+ const actions={retained:[],added:[],replaced:[],expired:[],invalidated:[],evicted:[]};
  db.exec('BEGIN IMMEDIATE');
  try{
   let slots=db.prepare('SELECT * FROM assembly_slots WHERE conversation_id=? ORDER BY slot_index').all(conversationId);
@@ -33,7 +33,7 @@ export function assembleStickySlots(db,{conversationId,candidates=[],generationT
    const key=identityFor(window);byKey.set(key,{window,key,score:Number.isFinite(window.priority)?window.priority:(Number.isFinite(window.score)?window.score:0),cost:estimateTokens(window),ids:window.messages.map(m=>m.sourceMessageId)});
   }
   for(const slot of slots)if(byKey.has(slot.window_key)){actions.retained.push(slot.window_key);db.prepare('UPDATE assembly_slots SET last_relevant_turn=?,updated_at=? WHERE conversation_id=? AND slot_index=?').run(generationTurn,new Date().toISOString(),conversationId,slot.slot_index);byKey.delete(slot.window_key);}
-  const used=()=>db.prepare('SELECT COALESCE(SUM(token_cost),0) AS n FROM assembly_slots WHERE conversation_id=?').get(conversationId).n;
+  const used=()=>db.prepare('SELECT COALESCE(SUM(token_cost),0) AS n FROM assembly_slots WHERE conversation_id=?').get(conversationId).n;\n  const count=()=>db.prepare('SELECT COUNT(*) AS n FROM assembly_slots WHERE conversation_id=?').get(conversationId).n;\n  while(count()>slotCount||used()>maxTokens){const weakest=db.prepare('SELECT * FROM assembly_slots WHERE conversation_id=? ORDER BY priority ASC,first_turn ASC,slot_index ASC LIMIT 1').get(conversationId);if(!weakest)break;db.prepare('DELETE FROM assembly_slots WHERE conversation_id=? AND slot_index=?').run(conversationId,weakest.slot_index);actions.evicted.push(weakest.window_key);}
   const free=()=>{const occupied=new Set(db.prepare('SELECT slot_index FROM assembly_slots WHERE conversation_id=?').all(conversationId).map(r=>r.slot_index));for(let i=0;i<slotCount;i++)if(!occupied.has(i))return i;return -1;};
   const ordered=[...byKey.values()].sort((a,b)=>b.score-a.score||a.key.localeCompare(b.key));
   for(const item of ordered){

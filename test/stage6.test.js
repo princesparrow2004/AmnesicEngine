@@ -90,3 +90,23 @@ test('local scene signals use only the last three messages',async t=>{
  assert.deepEqual(result.localSignals.active_participants,['Mira','Jon']);
  assert.equal(result.localSignals.emotional_register.includes('affection'),false);
 });
+
+test('sticky identity survives a changed context window around the same anchor',async t=>{
+ const {db}=await fixture(t);
+ const [wide]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m5'}],{windowSize:5});
+ const [narrow]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m5'}],{windowSize:3});
+ const first=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[wide],generationTurn:20});
+ const next=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[narrow],generationTurn:21});
+ assert.equal(next.slots[0].windowKey,first.slots[0].windowKey);
+ assert.deepEqual(next.actions.retained,[first.slots[0].windowKey]);
+ assert.deepEqual(next.slots[0].messages.map(m=>m.sourceMessageId),wide.messages.map(m=>m.sourceMessageId));
+});
+test('lowering the configured slot or token budget evicts weakest slots deterministically',async t=>{
+ const {db}=await fixture(t);
+ const [a]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m2'}]);
+ const [b]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m10'}]);
+ assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...a,priority:1},{...b,priority:2}],generationTurn:1,options:{slotCount:2,maxTokens:1000}});
+ const result=assembleStickySlots(db,{conversationId:'chat-stage6',generationTurn:2,options:{slotCount:1,maxTokens:1}});
+ assert.equal(result.slots.length,0);
+ assert.equal(result.actions.evicted.length,2);
+});
