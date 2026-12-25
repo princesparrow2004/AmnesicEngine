@@ -136,3 +136,55 @@ These questions were not settled in the initial discussion and must be decided b
 ---
 
 **Baseline status:** Planning only. This file records the initial project direction; it does not claim that any feature has been implemented. Architecture and technology choices remain open until discussed and agreed.
+
+
+## 9. Additional Roleplay Retrieval Requirements (Agreed)
+
+The following requirements were added in the follow-up architecture discussion. They refine the retrieval pipeline and SillyTavern integration; they do not replace the original-message-first principles above.
+
+### A. Contiguous Context Windows
+- [ ] Treat a search hit as an anchor into the conversation, not as a standalone retrieval result.
+- [ ] Return a contiguous context window around each anchor; default to 3–5 consecutive messages, with five as the initial default.
+- [ ] Include source turn/message range and scene label when known (for example: `Turns 840–844 | Rainy Rooftop`).
+- [ ] Preserve each message's speaker, exact text, and original ordering.
+- [ ] Expand beyond the default window when needed to avoid cutting off a meaningful exchange or scene boundary.
+- [ ] Merge overlapping or adjacent windows and deduplicate messages before context assembly.
+- [ ] Keep window boundaries configurable; do not assume every scene or conversational exchange has a fixed length.
+
+### B. Scene/Topic Metadata Index
+- [ ] Add a lightweight metadata index alongside lexical and semantic indexes.
+- [ ] Initially derive metadata for configurable blocks, with 15–20 messages as the starting target rather than a rigid boundary.
+- [ ] Track available/inferred present characters, location, emotional tone, key objects, events, and topics.
+- [ ] Preserve links from each metadata block to its exact underlying message range.
+- [ ] Treat inferred tags as uncertain metadata, not as authoritative facts; retain provenance/confidence where practical.
+- [ ] Allow scene boundaries and block sizes to adapt when a scene changes before or after the target block size.
+- [ ] Combine BM25 lexical results, metadata-tag results, and semantic-embedding results using Reciprocal Rank Fusion (RRF) as the agreed initial fusion approach.
+- [ ] Keep character, relationship, chronological, and event filters available to refine candidate retrieval.
+- [ ] Evaluate false positives and retrieval quality; RRF combines rankings but does not itself guarantee correct emotional or scene interpretation.
+
+### C. Sticky, Cache-Aware SillyTavern Injection
+- [ ] Support a SillyTavern adapter that can inject retrieved verbatim windows at configurable insertion depth.
+- [ ] Use depth 3–4 as the initial proposed/default integration target, subject to validation against SillyTavern's actual prompt ordering and extension APIs.
+- [ ] Aim to leave the system prompt, character card, and approximately the top 35 raw-history messages unchanged by retrieval injection, where the host prompt layout permits.
+- [ ] Give each retrieved window an independent sticky lifetime of three subsequent generation turns by default.
+- [ ] Track window identity, first retrieval turn, last relevance, remaining TTL, and source message range.
+- [ ] Keep a still-relevant window stable during its TTL instead of replacing the retrieval set on every generation.
+- [ ] Do not extend TTL merely because a window was retrieved again; define explicit relevance/refresh rules to prevent indefinite retention.
+- [ ] Separate maintaining existing sticky windows from discovering new windows as the scene evolves.
+- [ ] Permit urgent new evidence to enter while respecting the context budget and avoiding needless churn.
+- [ ] Make TTL, insertion depth, protected raw-history region, and retrieval budget configurable.
+- [ ] Treat cache preservation as an optimization, not a guarantee: provider-side cache hits depend on provider-specific prefix, prompt, minimum-size, and TTL behavior.
+
+### D. Regression Tests for These Requirements
+- [ ] A hit at a known message returns the expected contiguous 3–5-message window with correct speakers and ordering.
+- [ ] Context expansion includes enough adjacent messages to preserve an exchange when the default window would cut it off.
+- [ ] Overlapping/adjacent windows merge without duplicate messages or reordered dialogue.
+- [ ] Scene/metadata blocks link to the correct original message ranges.
+- [ ] Metadata uncertainty/provenance is retained and inferred tags are not exposed as certain historical facts.
+- [ ] BM25, semantic, and metadata rankings are fused through RRF deterministically for unchanged inputs.
+- [ ] Retrieval tests include emotional-subtext queries, synonym queries, exact phrase queries, and hard negative/false-positive cases.
+- [ ] Sticky windows remain stable for their configured three-generation TTL when still relevant.
+- [ ] Expired or irrelevant windows are removed according to explicit rules; repeated retrieval does not silently make TTL infinite.
+- [ ] New scene topics can discover new windows without needlessly replacing still-relevant sticky windows.
+- [ ] SillyTavern injection depth and protected-history behavior are tested against supported host versions.
+- [ ] Prompt/cache tests verify stable prompt sections remain byte-for-byte stable where expected, without claiming provider cache hits.
