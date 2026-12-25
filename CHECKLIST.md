@@ -268,7 +268,7 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [x] Merge overlapping/adjacent windows and deduplicate by stable source-message identity.
 - [x] Preserve source ranges/references and expand windows when necessary to avoid cutting off a meaningful exchange.
 - [x] Add tests for each retrieval path independently, filters, cosine-provider substitution, deterministic RRF, context expansion, overlap merging, deduplication, and source-reference fidelity.
-- [ ] **Milestone gate:** pending final CI verification on the complete milestone commit.
+- [x] **Milestone gate:** Node.js 22 and 24 CI passed on commit `c14f0e402089e276c9537a177bae5757900fd397`.
 
 ### Milestone 3 — Stage 6 Slot-Based Sticky Assembler and Asynchronous Scene Tracker
 - [ ] Implement a deterministic slot manager for retrieved context windows, with configurable sticky TTL (initial target: 3–5 generation turns).
@@ -334,6 +334,9 @@ Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](ht
 - [x] Deterministic RRF fusion across lexical, metadata, and semantic rankings.
 - [x] Five-message contiguous context windows with source identities, source ranges, scene labels, expansion hook, overlap/adjacency merging, and deduplication.
 - [x] Regression coverage for independent layers, filters, cosine behavior, adapter substitution, RRF repeatability, windows, expansion, and archive immutability.
-- [ ] Final full-commit CI verification and milestone gate.
+- [x] Final full-commit CI verification and milestone gate (Node.js 22 and 24 passed).
 
 Implementation branch: `milestone-2-hybrid-retrieval`.
+
+
+**Milestone 2 verification:** GitHub Actions run [51812588285](https://github.com/princesparrow2004/AmnesicEngine/actions/runs/51812588285) passed both Node.js 22 and Node.js 24 jobs, including the zero-native-dependency check and full `npm test` suite.
