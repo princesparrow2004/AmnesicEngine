@@ -295,3 +295,18 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [ ] Preserve all original archive data across migrations, index rebuilds, and milestone transitions.
 - [ ] Update this checklist with implementation status, test coverage, and any explicitly deferred decisions as each milestone is completed.
 
+
+
+## 12. Runtime and Dependency Constraint (Agreed)
+
+- [ ] Implement the engine in **Node.js**, using the built-in `node:sqlite` module for the relational archive and SQLite FTS5 layer.
+- [ ] Keep the installation free of native C/C++ build dependencies: no required `node-gyp`, compiler toolchain, native addon compilation, or platform-specific binary build step.
+- [ ] Prefer Node.js built-ins and portable JavaScript packages; every third-party dependency must be justified against the zero-native-build requirement.
+- [ ] Treat the vector/cosine Layer B backend as pluggable, but do not select a backend that makes native compilation a mandatory install prerequisite. Evaluate a portable pure-JavaScript implementation first; remote/provider-backed embeddings may remain optional adapters, not runtime requirements.
+- [ ] Do not assume that the presence of `node:sqlite` guarantees every desired SQLite feature. At startup/initialization, verify the runtime's SQLite version and required FTS5 capabilities, and fail with a clear actionable diagnostic if unavailable.
+- [ ] Define and document the minimum supported Node.js version based on the actual `node:sqlite` API and tested runtime matrix; verify Android/Termux compatibility as part of the project test matrix.
+- [ ] Add CI checks that install and run the project without a compiler toolchain or native addon build step, and test archive/FTS5 behavior on supported Node.js versions.
+- [ ] Keep the archive readable and exportable through standard SQLite tooling; do not make proprietary/native vector extensions necessary to recover source messages.
+
+**Implementation consequence:** Milestone 1 uses Node.js `node:sqlite` directly. Milestone 2's vector layer must preserve the no-native-build constraint; benchmarking may compare portable implementations, but a native extension such as sqlite-vec cannot become a mandatory dependency.
+
