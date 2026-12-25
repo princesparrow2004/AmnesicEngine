@@ -342,9 +342,23 @@ Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](ht
 - [x] Verify FTS index integrity against the external-content archive; do not treat external-content row counts as proof of index health.
 - [x] Add regression tests for replacement attacks, coercive sequences, metadata key ordering, BOM/encoding/text edge cases, title conflicts, FTS corruption, and transaction interleaving.
 - [x] Run the full regression suite on Node.js 22.24 and 24.24; all 15 archive tests pass on both versions (CI run 51813285834).
-- [ ] Review Milestone 2 against the hardened schema and rerun its combined regression suite.
-- [ ] **Milestone 1.1 gate:** no archive overwrite/replacement path, no partial writes on invalid imports, and all archive + retrieval tests pass. Archive suite passes; combined retrieval validation remains pending.
+- [x] Review Milestone 2 against the hardened schema; preserve the Milestone 1.1 archive implementation while integrating retrieval.
+- [ ] **Combined gate:** archive integrity and retrieval regression suites must pass together on Node.js 22 and 24 before PR #2 can merge.
 
 **Implementation branch:** `milestone-1.1-archive-integrity`.
 
 **Important import constraint:** the importer currently buffers and validates the JSONL input before its synchronous transaction. This intentionally prevents an asynchronous read from holding a transaction open on a shared connection. Very large-file streaming with a dedicated staging connection is deferred until it can preserve that isolation guarantee without unbounded memory use.
+
+
+## 15. Milestone 2 — Hybrid Retrieval Implementation
+
+- [x] SQLite FTS5/BM25 lexical retrieval with conversation, speaker, timestamp, sequence, participant, and scene-tag filters.
+- [x] Pluggable semantic-search interface and portable pure-JavaScript in-memory cosine reference backend.
+- [x] Deterministic Reciprocal Rank Fusion across lexical, metadata, and semantic rankings.
+- [x] Five-message contiguous context windows with source references, expansion, overlap merging, and deduplication.
+- [x] Retrieval regression tests for individual paths, filters, cosine adapter substitution, RRF, context windows, and archive source fidelity.
+- [x] Preserve Milestone 1.1 schema, importer, archive triggers, FTS integrity checks, and strict validation; do not restore the pre-hardening archive files from the feature branch.
+- [ ] Combined Node.js 22 and 24 CI verification against hardened `main`.
+- [ ] Merge PR #2 only after combined CI passes.
+
+Implementation branch: `milestone-2-hybrid-retrieval`.
