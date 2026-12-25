@@ -13,8 +13,18 @@ export async function retrieve(db,{query,queryVector=null,filters={},semanticInd
   const raw=await semanticIndex.search({queryVector,conversationId:f.conversationId,participants:f.participants,limit:f.limit});
   const ids=raw.map(r=>({conversation_id:r.conversationId,source_message_id:r.messageId,sequence:r.sequence,score:r.score,rank:r.rank,source:'semantic'}));
   for(const hit of ids){if(f.minSequence!=null&&hit.sequence<f.minSequence)continue;if(f.maxSequence!=null&&hit.sequence>f.maxSequence)continue;}
-  if(ids.length){const byId=new Map(db.prepare('SELECT conversation_id,source_message_id,id,sequence,speaker,content,timestamp,metadata_json FROM messages WHERE conversation_id=?').all(f.conversationId??'').map(r=>[r.source_message_id,r]));
-   semantic=ids.map(h=>{const m=byId.get(h.source_message_id);return m?{...m,metadata:JSON.parse(m.metadata_json),rank:h.rank,score:h.score,source:'semantic'}:null;}).filter(Boolean).filter(m=>(!f.speakers.length||f.speakers.includes(m.speaker))&&(!f.fromTimestamp||m.timestamp>=f.fromTimestamp)&&(!f.toTimestamp||m.timestamp<=f.toTimestamp)&& (f.minSequence==null||m.sequence>=f.minSequence)&&(f.maxSequence==null||m.sequence<=f.maxSequence));
+  if(ids.length){
+   semantic=[];
+   for(const h of ids){
+    const m=db.prepare('SELECT id,conversation_id,source_message_id,sequence,speaker,content,timestamp,metadata_json FROM messages WHERE conversation_id=? AND source_message_id=?').get(h.conversation_id,h.source_message_id);
+    if(!m)continue;
+    if(f.speakers.length&&!f.speakers.includes(m.speaker))continue;
+    if(f.fromTimestamp&&(!m.timestamp||m.timestamp<f.fromTimestamp))continue;
+    if(f.toTimestamp&&(!m.timestamp||m.timestamp>f.toTimestamp))continue;
+    if(f.minSequence!=null&&m.sequence<f.minSequence)continue;
+    if(f.maxSequence!=null&&m.sequence>f.maxSequence)continue;
+    semantic.push({...m,metadata:JSON.parse(m.metadata_json),rank:h.rank,score:h.score,source:'semantic'});
+   }
   }
  }
  const hits=reciprocalRankFusion([layerA,semantic],{k:rrfK,limit});
