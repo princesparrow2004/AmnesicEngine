@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { TextDecoder } from 'node:util';
-import { hashMessage } from './hash.js';
+import { hashMessage, canonicalize } from './hash.js';
 function assertUnicode(value,label) {
  if (typeof value==='string') {
   for(let i=0;i<value.length;i++){const c=value.charCodeAt(i);if(c===0)throw Error(label+' contains a NUL character, which SQLite TEXT/FTS cannot round-trip safely.');if(c>=0xD800&&c<=0xDBFF){const n=value.charCodeAt(i+1);if(!(n>=0xDC00&&n<=0xDFFF))throw Error(label+' contains an unpaired UTF-16 surrogate.');i++;}else if(c>=0xDC00&&c<=0xDFFF)throw Error(label+' contains an unpaired UTF-16 surrogate.');}
@@ -46,6 +46,7 @@ export async function importJsonl(db,filename) {
    addConversation.run(m.conversationId,m.conversationId,m.title,m.conversationCreatedAt,now,JSON.stringify(m.conversationMetadata));
    const conversation=getConversation.get(m.conversationId);
    if(m.title!==null&&conversation.title!==m.title)throw Error('Line '+line+': conflicting conversation title for '+m.conversationId+'; archive metadata was not changed.');
+   if(JSON.stringify(canonicalize(JSON.parse(conversation.metadata_json)))!==JSON.stringify(canonicalize(m.conversationMetadata)))throw Error('Line '+line+': conflicting conversation metadata for '+m.conversationId+'; archive metadata was not changed.');
    const existing=getMessage.get(conversation.id,m.sourceMessageId);
    if(existing){if(existing.content_sha256!==m.contentSha256)throw Error('Line '+line+': conflicting re-import for message '+m.sourceMessageId+' in conversation '+m.conversationId+'; archive was not changed.');skipped++;continue;}
    const sequenceConflict=getSequence.get(conversation.id,m.sequence);
