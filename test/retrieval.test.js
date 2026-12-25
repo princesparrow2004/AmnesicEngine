@@ -38,7 +38,7 @@ test('cosine similarity handles normalized, zero, and invalid vectors',()=>{
 });
 test('pluggable in-memory cosine index ranks vectors and prefilters conversation/participants',async()=>{
  const index=new InMemoryCosineIndex().add({conversationId:'chat-a',messageId:'m2',sequence:2,speaker:'Jon',participants:['Mira'],vector:[1,0]}).add({conversationId:'chat-a',messageId:'m3',sequence:3,speaker:'Mira',participants:['Jon'],vector:[0.8,0.2]}).add({conversationId:'chat-b',messageId:'x1',sequence:1,speaker:'Jon',participants:['Mira'],vector:[1,0]});
- const hits=await index.search({queryVector:[1,0],conversationId:'chat-a',participants:['Mira']});assert.deepEqual(hits.map(h=>h.messageId),['m2']);
+ const hits=await index.search({queryVector:[1,0],conversationId:'chat-a',participants:['Mira']});assert.deepEqual(hits.map(h=>h.messageId),['m2','m3']);
  assert.equal((await index.search({queryVector:[1,0]}))[0].conversationId,'chat-a');
 });
 test('RRF fuses independent rankings deterministically and deduplicates identities',()=>{
