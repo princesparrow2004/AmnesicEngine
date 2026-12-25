@@ -44,3 +44,10 @@ test('FTS5 search works and index can be rebuilt',async t=>{
  assert.deepEqual(rebuildIndexes(db),{messages:3,ftsRows:3});
  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM messages_fts WHERE messages_fts MATCH 'watching'").get().n,1);
 });
+
+test('archived source messages cannot be updated or deleted',async t=>{
+ const {db,inputPath}=await fixture(t,rows); await importJsonl(db,inputPath);
+ assert.throws(()=>db.prepare("UPDATE messages SET content='rewritten' WHERE source_message_id='m1'").run(),/archived messages are immutable/);
+ assert.throws(()=>db.prepare("DELETE FROM messages WHERE source_message_id='m1'").run(),/archived messages are immutable/);
+ assert.equal(db.prepare("SELECT content FROM messages WHERE source_message_id='m1'").get().content,'You always do that.');
+});
