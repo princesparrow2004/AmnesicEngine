@@ -135,7 +135,7 @@ These questions were not settled in the initial discussion and must be decided b
 
 ---
 
-**Baseline status:** Planning only. This file records the initial project direction; it does not claim that any feature has been implemented. Architecture and technology choices remain open until discussed and agreed.
+**Baseline status:** The initial plan is the architectural baseline. Implementation progress and completed milestones are recorded in Section 13.
 
 
 ## 9. Additional Roleplay Retrieval Requirements (Agreed)
@@ -261,14 +261,14 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [x] **Milestone gate:** all archive/import/index regression tests pass; derived-index failures cannot corrupt source records.
 
 ### Milestone 2 — Hybrid Retrieval, RRF Fusion, and Contiguous Window Builder
-- [ ] Implement Layer A retrieval using SQLite FTS5/BM25 plus metadata, speaker/participant, conversation, and chronological filters.
-- [ ] Define a pluggable Layer B cosine-similarity interface so the vector backend can be selected or replaced independently.
-- [ ] Combine Layer A and Layer B rankings with deterministic Reciprocal Rank Fusion (RRF).
-- [ ] Expand each selected hit into a five-message contiguous context window by default, preserving exact source messages and their order.
-- [ ] Merge overlapping/adjacent windows and deduplicate by stable source-message identity.
-- [ ] Preserve source ranges/references and expand windows when necessary to avoid cutting off a meaningful exchange.
-- [ ] Add tests for each retrieval path independently, filters, cosine-provider substitution, deterministic RRF, context expansion, overlap merging, deduplication, and source-reference fidelity.
-- [ ] **Milestone gate:** hybrid retrieval and window-builder regression tests pass, including hard negatives and deterministic repeatability.
+- [x] Implement Layer A retrieval using SQLite FTS5/BM25 plus metadata, speaker/participant, conversation, and chronological filters.
+- [x] Define a pluggable Layer B cosine-similarity interface so the vector backend can be selected or replaced independently.
+- [x] Combine Layer A and Layer B rankings with deterministic Reciprocal Rank Fusion (RRF).
+- [x] Expand each selected hit into a five-message contiguous context window by default, preserving exact source messages and their order.
+- [x] Merge overlapping/adjacent windows and deduplicate by stable source-message identity.
+- [x] Preserve source ranges/references and expand windows when necessary to avoid cutting off a meaningful exchange.
+- [x] Add tests for each retrieval path independently, filters, cosine-provider substitution, deterministic RRF, context expansion, overlap merging, deduplication, and source-reference fidelity.
+- [ ] **Milestone gate:** pending final CI verification on the complete milestone commit.
 
 ### Milestone 3 — Stage 6 Slot-Based Sticky Assembler and Asynchronous Scene Tracker
 - [ ] Implement a deterministic slot manager for retrieved context windows, with configurable sticky TTL (initial target: 3–5 generation turns).
@@ -325,4 +325,15 @@ Implementation should proceed through four gated milestones. Each milestone must
 
 Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](https://github.com/princesparrow2004/AmnesicEngine/pull/1)
 
-**Boundary:** Milestone 1 is implemented on the feature branch and verified by CI. It is not merged into `main` yet. Milestone 2 must wait until PR #1 is merged.
+**Boundary:** Milestone 1 was merged into `main` in PR #1 (merge commit `a28268435faea66d47d881f8b9fd11d01d1215e7`).
+
+
+### Milestone 2 — In Progress
+- [x] Layer A FTS5/BM25 retrieval with conversation, speaker, timestamp, sequence, participant, and scene-tag constraints.
+- [x] Pluggable semantic search contract and portable pure-JavaScript in-memory cosine reference backend.
+- [x] Deterministic RRF fusion across lexical, metadata, and semantic rankings.
+- [x] Five-message contiguous context windows with source identities, source ranges, scene labels, expansion hook, overlap/adjacency merging, and deduplication.
+- [x] Regression coverage for independent layers, filters, cosine behavior, adapter substitution, RRF repeatability, windows, expansion, and archive immutability.
+- [ ] Final full-commit CI verification and milestone gate.
+
+Implementation branch: `milestone-2-hybrid-retrieval`.
