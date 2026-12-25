@@ -13,7 +13,7 @@ function normalize(r,n) {
  const rawSequence=r.sequence??r.turn_index??r.order, speaker=r.speaker??r.role??r.name, content=r.content??r.text;
  if(typeof conversationId!=='string'||!conversationId.trim())throw Error('Line '+n+': conversation_id is required.');
  if(typeof sourceMessageId==='number'&&!Number.isSafeInteger(sourceMessageId))throw Error('Line '+n+': numeric message IDs must be safe integers; provide large IDs as strings.');
- if(typeof sourceMessageId!=='string'&&!(typeof sourceMessageId==='number'&&Number.isSafeInteger(sourceMessageId)))throw Error('Line '+n+': message_id (or id) must be a string or safe integer.');
+ if(typeof sourceMessageId!=='string'&&!(typeof sourceMessageId==='number'&&Number.isSafeInteger(sourceMessageId)))throw Error('Line '+n+': message_id (or id) is required and must be a string or safe integer.');
  if(typeof rawSequence!=='number'&&!(typeof rawSequence==='string'&&/^(0|[1-9][0-9]*)$/.test(rawSequence)))throw Error('Line '+n+': sequence must be a non-negative safe integer number or digit string.');
  const sequence=Number(rawSequence);if(!Number.isSafeInteger(sequence)||sequence<0)throw Error('Line '+n+': sequence must be a non-negative safe integer.');
  if(typeof speaker!=='string'||!speaker.trim())throw Error('Line '+n+': speaker is required.');
