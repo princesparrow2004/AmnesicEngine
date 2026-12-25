@@ -34,5 +34,33 @@ try {
 
 Run tests with `npm test`. Tests use Node's built-in runner.
 
+## Milestone 2 retrieval API
+
+The retrieval pipeline is exported from `src/index.js`:
+
+```js
+import {openDatabase, retrieve, InMemoryCosineIndex} from './src/index.js';
+const {db}=openDatabase('./data/archive.sqlite');
+const vectors=new InMemoryCosineIndex();
+// Vectors are supplied by an optional embedding adapter; the engine does not call an LLM.
+vectors.add({conversationId:'chat-1',messageId:'msg-42',sequence:42,speaker:'Mira',participants:['Jon'],vector:[0.2,0.8]});
+const result=await retrieve(db,{
+  query:'the promise she made',
+  queryVector:[0.2,0.8],
+  semanticIndex:vectors,
+  filters:{conversationId:'chat-1',speakers:['Mira'],tags:['argument']},
+  limit:12,
+  windowSize:5
+});
+console.log(result.rankedHits, result.windows);
+db.close();
+```
+
+Any semantic adapter can replace `InMemoryCosineIndex` by implementing an async `search({queryVector, conversationId, participants, limit})` method and returning ranked records with `conversationId`, `messageId`, `sequence`, `score`, and `rank`. No embedding provider is bundled or required. The included cosine index is a portable in-memory reference backend, not a persistent vector database.
+
+Layer A combines FTS5/BM25 and scene-block metadata candidates. Speaker, participant, conversation, timestamp, and sequence constraints are applied before fusion. Layer A and the optional semantic Layer B are fused with deterministic RRF. Metadata filters constrain lexical and semantic candidates as well as metadata candidates.
+
+Each hit is expanded into a contiguous five-message window by default. Overlapping and adjacent windows merge; exact message text and stable source IDs are retained. An optional `expandIf({side, boundary, window, anchor})` callback lets a host-specific boundary detector expand an exchange before final merging.
+
 ## Scope boundary
 Hybrid/vector retrieval, RRF, context windows, sticky assembly, background scene tracking, HTTP endpoints, and the SillyTavern extension are later milestones and are not claimed as implemented.
