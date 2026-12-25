@@ -70,3 +70,11 @@ test('hybrid retrieve combines lexical, metadata, and semantic candidates withou
  assert.ok(result.windows.length>0);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,before);
  assert.equal(result.diagnostics.semantic,1);
 });
+
+test('retrieve accepts a replaceable semantic provider implementing the search contract',async t=>{
+ const db=await fixture(t);let received;
+ const adapter={async search(args){received=args;return [{conversationId:'chat-a',messageId:'m8',sequence:8,score:0.99,rank:1}];}};
+ const result=await retrieve(db,{query:'promise',queryVector:[0.1,0.9],semanticIndex:adapter,filters:{conversationId:'chat-a'},limit:5});
+ assert.deepEqual(received.queryVector,[0.1,0.9]);assert.equal(received.conversationId,'chat-a');
+ assert.ok(result.rankedHits.some(h=>h.source_message_id==='m8'));
+});
