@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 const BASE_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
@@ -32,6 +32,28 @@ const MIGRATIONS = [
       BEGIN
         SELECT RAISE(ABORT, 'archived message identity or sequence already exists');
       END;
+    `);
+  } },
+  { version: 3, apply(db) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS assembly_slots(
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+        slot_index INTEGER NOT NULL CHECK(slot_index >= 0),
+        window_key TEXT NOT NULL,
+        scene_key TEXT,
+        message_ids_json TEXT NOT NULL,
+        window_meta_json TEXT NOT NULL,
+        first_turn INTEGER NOT NULL CHECK(first_turn >= 0),
+        last_relevant_turn INTEGER NOT NULL CHECK(last_relevant_turn >= 0),
+        expires_at_turn INTEGER NOT NULL CHECK(expires_at_turn > first_turn),
+        priority REAL NOT NULL DEFAULT 0,
+        token_cost INTEGER NOT NULL CHECK(token_cost > 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY(conversation_id, slot_index),
+        UNIQUE(conversation_id, window_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_assembly_slots_expiry ON assembly_slots(conversation_id, expires_at_turn);
     `);
   } }
 ];

@@ -62,5 +62,11 @@ Layer A combines FTS5/BM25 and scene-block metadata candidates. Speaker, partici
 
 Each hit is expanded into a contiguous five-message window by default. Overlapping and adjacent windows merge; exact message text and stable source IDs are retained. An optional `expandIf({side, boundary, window, anchor})` callback lets a host-specific boundary detector expand an exchange before final merging.
 
+## Milestone 3: sticky assembly and scene state
+
+`assembleStickySlots(db, {conversationId, candidates, generationTurn, sceneKey, hardShift, options})` keeps retrieved windows in deterministic slots. The default TTL is four generation turns (configurable to the agreed 3–5 range); retrieving the same window updates its relevance marker but never extends its original expiry. Slot state stores stable message references and lightweight window metadata, not a second copy of dialogue. Returned excerpts are rehydrated from the immutable archive. Slot count, estimated token budget, and replacement priorities are configurable.
+
+`createSceneStateTracker({db, analyzeState, refreshEveryTurns})` exposes a non-blocking `observe()` hot path, cached state, local signals from the last three messages, and an optional asynchronous analysis callback. The default refresh interval is seven turns; major scene-shift patterns can schedule an earlier refresh. Failed analysis leaves the last valid state available. Writes are transactional and monotonic by source turn, so stale completions cannot overwrite newer state.
+
 ## Scope boundary
-Sticky assembly, background scene tracking, HTTP endpoints, and the SillyTavern extension remain later milestones. The semantic cosine index included here is an in-memory reference backend, not persistent vector storage.
+HTTP endpoints and the thin SillyTavern extension remain later milestones. The semantic cosine index included here is an in-memory reference backend, not persistent vector storage. Prompt placement and host-specific In-Chat depth semantics must be validated in the integration milestone.
