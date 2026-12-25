@@ -188,3 +188,60 @@ The following requirements were added in the follow-up architecture discussion. 
 - [ ] New scene topics can discover new windows without needlessly replacing still-relevant sticky windows.
 - [ ] SillyTavern injection depth and protected-history behavior are tested against supported host versions.
 - [ ] Prompt/cache tests verify stable prompt sections remain byte-for-byte stable where expected, without claiming provider cache hits.
+
+
+## 10. Hot-Path, Storage, and Assembly Refinements (Agreed)
+
+These requirements refine the retrieval architecture and the earlier cache-aware injection requirements. They are intended to keep ordinary roleplay turns fast while preserving contextual quality.
+
+### A. Decoupled Asynchronous Scene State Tracking
+- [ ] Keep rich scene-state analysis out of the generation hot path; ordinary retrieval/generation must not wait for an LLM scene-analysis call.
+- [ ] Maintain a compact cached scene state with, at minimum: `active_participants`, `current_tension`, `unresolved_threads`, and `emotional_register`.
+- [ ] Refresh the richer scene state asynchronously every configurable 5–10 turns by default.
+- [ ] Trigger an earlier asynchronous refresh when local detection identifies a major scene/location/participant shift.
+- [ ] On intermediate turns, combine the cached scene state with fast local heuristics, including entity/character matching and lightweight pattern matching over the last three messages, to form immediate retrieval queries.
+- [ ] Ensure a failed, delayed, or unavailable background refresh never blocks ordinary retrieval or generation; continue with the last valid state and local signals.
+- [ ] Track scene-state version, source turn/range, last-updated turn, and confidence/provenance so stale or inferred state is not silently treated as certain fact.
+- [ ] Apply completed background updates atomically; never expose partially updated scene state.
+- [ ] Prevent overlapping background refresh jobs from racing or overwriting a newer state with an older result.
+- [ ] Make refresh interval and shift-detection policy configurable.
+
+### B. Two Physical Index Layers (Conceptual Retrieval Capabilities Remain Separate)
+- [ ] Use a SQLite relational layer with FTS5 as the initial Layer A for original message records and structured metadata.
+- [ ] Layer A must support lexical/BM25 search, speaker and participant filtering, chronological queries, and scene/topic metadata filtering through relational columns and indexes.
+- [ ] Keep stable references from every indexed record to the immutable original message archive.
+- [ ] Use a separate vector index as Layer B for semantic similarity over messages and/or context windows.
+- [ ] Pre-filter semantic candidates by conversation and, when useful, character/participant constraints to reduce out-of-character results.
+- [ ] Fuse Layer A and Layer B results using the agreed ranking/fusion policy (initially RRF), then apply context-window expansion, merging, and deduplication.
+- [ ] Keep the five conceptual retrieval capabilities (lexical, semantic, character/relationship, chronological, metadata/scene) even though they share two physical index layers.
+- [ ] Benchmark SQLite-vec against an alternative local cosine-search implementation before selecting the vector backend; do not treat the specific extension/library as settled.
+- [ ] Validate Android/Termux compatibility, database portability, index rebuildability, performance on large chats, and behavior when vector indexing is unavailable.
+- [ ] Ensure vector/index failures degrade retrieval capability without corrupting or losing original messages.
+
+### C. Stage 6 — Assembly Cache & Stability Guardrail
+- [ ] Add an explicit cache/stability guardrail to Stage 6 (context assembly).
+- [ ] Use slot-based sticky injection: assign stable slots/identities to retrieved context windows so small ranking fluctuations do not reorder or replace the prompt section every turn.
+- [ ] Give each injected window a configurable 3–5 generation-turn TTL by default; retain a still-relevant window in its slot until expiry or a defined hard topic/scene shift.
+- [ ] Define hard topic-shift invalidation explicitly; do not evict windows on minor wording or query fluctuations.
+- [ ] Allow genuinely important new evidence to enter without unnecessarily reshuffling existing sticky slots; enforce a deterministic replacement policy when the context budget is full.
+- [ ] Keep injection at configurable low depth, initially targeting SillyTavern In-Chat depth 3–4, positioned immediately before the final 3–4 raw messages where the host API/order permits.
+- [ ] Aim to keep the system prompt, character card, and approximately the first 35 raw-history messages unchanged by dynamic retrieval injection.
+- [ ] Verify actual SillyTavern depth semantics and prompt ordering against supported versions; do not assume depth numbers map identically across host versions or APIs.
+- [ ] Keep dynamic retrieval content out of the stable prompt prefix wherever possible. Treat cache preservation as best-effort, not a guarantee of DeepSeek or any other provider cache hit.
+- [ ] Make slot count, TTL, insertion depth, protected history region, and context budget configurable.
+- [ ] Record assembly decisions (retained, added, replaced, expired, or invalidated windows) for diagnostics without logging or rewriting source dialogue.
+
+### D. Regression Tests for These Refinements
+- [ ] Verify that ordinary turns use cached state and local heuristics without waiting for a background LLM call.
+- [ ] Verify scheduled refresh occurs at the configured 5–10-turn interval and major scene shifts can trigger an earlier refresh.
+- [ ] Verify refresh failure/latency leaves the last valid state usable and does not block retrieval.
+- [ ] Verify atomic state updates and protection against stale background jobs overwriting newer state.
+- [ ] Verify all Layer A retrieval functions work through SQLite/FTS5 and structured SQL filters.
+- [ ] Verify Layer B semantic search respects conversation and optional character pre-filters.
+- [ ] Verify retrieval remains useful and safe when vector indexing is disabled or unavailable.
+- [ ] Benchmark indexing and query latency on representative large roleplay archives, including Android/Termux targets.
+- [ ] Verify small score/rank fluctuations do not change sticky slot contents or ordering within the TTL.
+- [ ] Verify a hard topic/scene shift invalidates only the windows covered by the explicit policy.
+- [ ] Verify TTL expiry, deterministic replacement under budget pressure, and no duplicate context windows.
+- [ ] Verify injection position relative to the final raw messages and protected prompt sections using actual supported SillyTavern prompt layouts.
+- [ ] Verify the stable prompt prefix remains unchanged where expected; do not assert that a provider cache hit is guaranteed.
