@@ -81,8 +81,8 @@ test('newer scene refresh wins over a delayed older completion',async t=>{
  const older=tracker.refreshNow({conversationId:'chat-stage6',turn:5,messages:rows.slice(0,5)});
  await new Promise(resolve=>setImmediate(resolve));
  tracker.observe({conversationId:'chat-stage6',turn:6,messages:rows.slice(0,6)});
- release();await older;await tracker.waitForIdle('chat-stage6');
- assert.equal(tracker.getState('chat-stage6').state.turn,6);
+ release();const stale=await older;await tracker.waitForIdle('chat-stage6');
+ assert.equal(stale.write.superseded,true);assert.equal(tracker.getState('chat-stage6').state.turn,6);
 });
 test('local scene signals use only the last three messages',async t=>{
  const {db,rows}=await fixture(t),tracker=createSceneStateTracker({db});

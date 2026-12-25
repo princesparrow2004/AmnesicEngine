@@ -39,6 +39,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
     const result=analyzeState?await analyzeState({conversationId:id,turn:request.turn,messages:request.messages,previousState:previous.state,localSignals:signals}):{state:signals,confidence:0.45,provenance:{source:'local-heuristics',inferred:true}};
     const normalized=result?.state&&typeof result.state==='object'?result:{state:result};
     if(!normalized.state||typeof normalized.state!=='object'||Array.isArray(normalized.state))throw new TypeError('Scene analyzer must return a state object.');
+    if((latest.get(id)?.turn??request.turn)>request.turn)return {...readState(db,id),write:{saved:false,superseded:true}};
     const write=saveState(db,{conversationId:id,turn:request.turn,messages:request.messages,state:normalized.state,confidence:Number.isFinite(normalized.confidence)?normalized.confidence:0.5,provenance:normalized.provenance??{source:analyzeState?'external-analyzer':'local-heuristics'}});
     lastErrors.delete(id);return {...readState(db,id),write};
    }catch(error){lastErrors.set(id,error);return {...readState(db,id),error};}
