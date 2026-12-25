@@ -135,7 +135,7 @@ These questions were not settled in the initial discussion and must be decided b
 
 ---
 
-**Baseline status:** Planning only. This file records the initial project direction; it does not claim that any feature has been implemented. Architecture and technology choices remain open until discussed and agreed.
+**Baseline status:** The initial project direction is implemented incrementally. Completed work and remaining gates are tracked in the milestone sections below.
 
 
 ## 9. Additional Roleplay Retrieval Requirements (Agreed)
@@ -325,4 +325,26 @@ Implementation should proceed through four gated milestones. Each milestone must
 
 Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](https://github.com/princesparrow2004/AmnesicEngine/pull/1)
 
-**Boundary:** Milestone 1 is implemented on the feature branch and verified by CI. It is not merged into `main` yet. Milestone 2 must wait until PR #1 is merged.
+**Boundary:** Milestone 1 was merged into `main` in PR #1. Its initial implementation is now receiving the separate integrity-hardening pass in Milestone 1.1. Milestone 2 remains open and must not merge until the hardening gate passes.
+
+
+## 14. Milestone 1.1 — Archive Integrity Hardening
+
+- [x] Enable recursive SQLite triggers and add a schema-level BEFORE INSERT guard against identity/sequence replacement.
+- [x] Add schema migration tracking/enforcement and reject databases created by a newer application version.
+- [x] Validate FTS5 before creating a new persistent schema and return an actionable capability error.
+- [x] Validate sequence values without JavaScript coercion; reject unsafe numeric IDs and require large IDs as strings.
+- [x] Complete file decoding and record validation before opening a transaction on the caller-owned connection.
+- [x] Strip an initial UTF-8 BOM and reject malformed UTF-8, unpaired surrogates, and NUL text that SQLite TEXT/FTS cannot safely round-trip.
+- [x] Reject malformed metadata instead of silently replacing it with an empty object.
+- [x] Canonicalize nested metadata keys for stable message hashes.
+- [x] Reject conflicting conversation titles rather than silently retaining stale metadata.
+- [x] Verify FTS index integrity against the external-content archive; do not treat external-content row counts as proof of index health.
+- [x] Add regression tests for replacement attacks, coercive sequences, metadata key ordering, BOM/encoding/text edge cases, title conflicts, FTS corruption, and transaction interleaving.
+- [ ] Run the full regression suite on Node.js 22 and 24 and confirm CI passes.
+- [ ] Review Milestone 2 against the hardened schema and rerun its combined regression suite.
+- [ ] **Milestone 1.1 gate:** no archive overwrite/replacement path, no partial writes on invalid imports, and all archive + retrieval tests pass.
+
+**Implementation branch:** `milestone-1.1-archive-integrity`.
+
+**Important import constraint:** the importer currently buffers and validates the JSONL input before its synchronous transaction. This intentionally prevents an asynchronous read from holding a transaction open on a shared connection. Very large-file streaming with a dedicated staging connection is deferred until it can preserve that isolation guarantee without unbounded memory use.
