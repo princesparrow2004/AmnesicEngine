@@ -10,6 +10,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(conversation_id,ti
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(content,speaker,content='messages',content_rowid='id',tokenize='unicode61');
 CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content,speaker) VALUES(new.id,new.content,new.speaker); END;
 CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN INSERT INTO messages_fts(messages_fts,rowid,content,speaker) VALUES('delete',old.id,old.content,old.speaker); END;
+CREATE TRIGGER IF NOT EXISTS messages_immutable_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT,'archived messages are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS messages_immutable_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT,'archived messages are immutable'); END;
 CREATE TABLE IF NOT EXISTS scene_blocks(id INTEGER PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,start_sequence INTEGER NOT NULL,end_sequence INTEGER NOT NULL,label TEXT,metadata_json TEXT NOT NULL DEFAULT '{}',provenance_json TEXT NOT NULL DEFAULT '{}',created_at TEXT NOT NULL,CHECK(start_sequence<=end_sequence),UNIQUE(conversation_id,start_sequence,end_sequence));
 CREATE INDEX IF NOT EXISTS idx_scene_blocks_range ON scene_blocks(conversation_id,start_sequence,end_sequence);
 CREATE TABLE IF NOT EXISTS scene_states(conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE RESTRICT,version INTEGER NOT NULL DEFAULT 0,source_start_sequence INTEGER,source_end_sequence INTEGER,last_updated_sequence INTEGER,state_json TEXT NOT NULL DEFAULT '{}',confidence REAL,provenance_json TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL);
