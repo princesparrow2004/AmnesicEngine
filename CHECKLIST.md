@@ -375,7 +375,7 @@ Implementation branch: `milestone-2-hybrid-retrieval`.
 - [x] Keep rich analysis behind an optional asynchronous provider callback; local fallback remains available and generation never waits for it.
 - [x] Persist scene state atomically with monotonic turn/version guards; ignore stale completions and preserve last valid state on failure.
 - [x] Add regression tests for lexical multi-token matching, explicit quoted phrases, conversation-window reuse, stable anchor identity across context-window changes, slot stability/TTL/invalidation/budget replacement, asynchronous scheduling/failure, and stale-job protection.
-- [x] Run combined Node.js 22 and 24 CI (run #60; both jobs passed) and preserve archive integrity.
+- [x] Run combined Node.js 22 and 24 CI (run #64; both jobs passed, including the superseded-refresh race regression) and preserve archive integrity.
 - [x] **Milestone 3 gate:** all Stage 6 and prior archive/retrieval tests pass on Node.js 22 and 24.
 
 Implementation branch: `milestone-3-sticky-assembler-scene-tracker`.
