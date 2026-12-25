@@ -245,3 +245,53 @@ These requirements refine the retrieval architecture and the earlier cache-aware
 - [ ] Verify TTL expiry, deterministic replacement under budget pressure, and no duplicate context windows.
 - [ ] Verify injection position relative to the final raw messages and protected prompt sections using actual supported SillyTavern prompt layouts.
 - [ ] Verify the stable prompt prefix remains unchanged where expected; do not assert that a provider cache hit is guaranteed.
+
+
+## 11. Recommended Incremental Implementation Order (Agreed)
+
+Implementation should proceed through four gated milestones. Each milestone must ship its regression tests and pass them before work advances to the next milestone. Keep the scope incremental; do not build all layers at once.
+
+### Milestone 1 — Immutable Archive and JSONL Importer
+- [ ] Define the initial SQLite schema for `conversations`, `messages`, `messages_fts`, `scene_blocks`, and `scene_states`.
+- [ ] Preserve imported source messages immutably, including exact text, speaker, ordering, timestamps, stable source identifiers, and available metadata.
+- [ ] Implement an idempotent `.jsonl` importer: importing the same source again must not create duplicate messages or silently overwrite conflicting source records.
+- [ ] Implement rebuildable full-text and structured-index routines from the preserved archive.
+- [ ] Keep scene-block and scene-state tables available in the foundational schema, even though their active population/update workflows arrive in later milestones.
+- [ ] Add tests for schema constraints, exact message preservation, ordering, stable identity, repeat imports, conflicting duplicates, malformed input handling, and safe index rebuilds.
+- [ ] **Milestone gate:** all archive/import/index regression tests pass; derived-index failures cannot corrupt source records.
+
+### Milestone 2 — Hybrid Retrieval, RRF Fusion, and Contiguous Window Builder
+- [ ] Implement Layer A retrieval using SQLite FTS5/BM25 plus metadata, speaker/participant, conversation, and chronological filters.
+- [ ] Define a pluggable Layer B cosine-similarity interface so the vector backend can be selected or replaced independently.
+- [ ] Combine Layer A and Layer B rankings with deterministic Reciprocal Rank Fusion (RRF).
+- [ ] Expand each selected hit into a five-message contiguous context window by default, preserving exact source messages and their order.
+- [ ] Merge overlapping/adjacent windows and deduplicate by stable source-message identity.
+- [ ] Preserve source ranges/references and expand windows when necessary to avoid cutting off a meaningful exchange.
+- [ ] Add tests for each retrieval path independently, filters, cosine-provider substitution, deterministic RRF, context expansion, overlap merging, deduplication, and source-reference fidelity.
+- [ ] **Milestone gate:** hybrid retrieval and window-builder regression tests pass, including hard negatives and deterministic repeatability.
+
+### Milestone 3 — Stage 6 Slot-Based Sticky Assembler and Asynchronous Scene Tracker
+- [ ] Implement a deterministic slot manager for retrieved context windows, with configurable sticky TTL (initial target: 3–5 generation turns).
+- [ ] Preserve slot identity/order across small ranking fluctuations; do not reset TTL merely because the same window is retrieved again.
+- [ ] Implement explicit hard scene/topic-shift invalidation, deterministic slot replacement, and context/token-budget enforcement.
+- [ ] Implement the non-blocking background Scene State Tracker, refreshing on its configured turn interval or detected major scene shifts.
+- [ ] Use cached state and fast local signals on the generation hot path; background analysis must never block ordinary retrieval or generation.
+- [ ] Apply state refreshes through atomic, versioned writes and prevent stale jobs from overwriting newer state.
+- [ ] Add tests for slot stability, TTL lifecycle, hard-shift invalidation, deterministic budget replacement, asynchronous refresh scheduling, fallback on refresh failure, atomic writes, and stale-job races.
+- [ ] **Milestone gate:** assembly and scene-tracker regression tests pass; the hot path remains independent of slow/background analysis.
+
+### Milestone 4 — Local HTTP API and Thin SillyTavern Client Extension
+- [ ] Provide a local HTTP service exposing `/import`, `/retrieve`, `/state`, and `/health` endpoints.
+- [ ] Define and test request/response contracts, validation, error behavior, and service lifecycle for each endpoint.
+- [ ] Build a lightweight SillyTavern client extension that communicates with the standalone engine rather than embedding engine logic into the extension.
+- [ ] Inject formatted sticky retrieval slots at configurable SillyTavern depth, initially targeting In-Chat depth 3–4 after validating actual host prompt ordering.
+- [ ] Keep the extension disableable and ensure normal chat operation continues when the local service is unavailable.
+- [ ] Add API contract, integration, extension placement, stable-prefix, service-disconnection, and end-to-end regression tests.
+- [ ] **Milestone gate:** API and SillyTavern integration tests pass; standalone engine operation remains independent of the client extension.
+
+### Cross-Milestone Delivery Rules
+- [ ] Every milestone includes its regression tests in the same delivery; do not defer tests to a later milestone.
+- [ ] Do not start the next milestone until the current milestone's tests pass.
+- [ ] Preserve all original archive data across migrations, index rebuilds, and milestone transitions.
+- [ ] Update this checklist with implementation status, test coverage, and any explicitly deferred decisions as each milestone is completed.
+
