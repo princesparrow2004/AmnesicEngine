@@ -252,13 +252,13 @@ These requirements refine the retrieval architecture and the earlier cache-aware
 Implementation should proceed through four gated milestones. Each milestone must ship its regression tests and pass them before work advances to the next milestone. Keep the scope incremental; do not build all layers at once.
 
 ### Milestone 1 — Immutable Archive and JSONL Importer
-- [ ] Define the initial SQLite schema for `conversations`, `messages`, `messages_fts`, `scene_blocks`, and `scene_states`.
-- [ ] Preserve imported source messages immutably, including exact text, speaker, ordering, timestamps, stable source identifiers, and available metadata.
-- [ ] Implement an idempotent `.jsonl` importer: importing the same source again must not create duplicate messages or silently overwrite conflicting source records.
-- [ ] Implement rebuildable full-text and structured-index routines from the preserved archive.
-- [ ] Keep scene-block and scene-state tables available in the foundational schema, even though their active population/update workflows arrive in later milestones.
-- [ ] Add tests for schema constraints, exact message preservation, ordering, stable identity, repeat imports, conflicting duplicates, malformed input handling, and safe index rebuilds.
-- [ ] **Milestone gate:** all archive/import/index regression tests pass; derived-index failures cannot corrupt source records.
+- [x] Define the initial SQLite schema for `conversations`, `messages`, `messages_fts`, `scene_blocks`, and `scene_states`.
+- [x] Preserve imported source messages immutably, including exact text, speaker, ordering, timestamps, stable source identifiers, and available metadata.
+- [x] Implement an idempotent `.jsonl` importer: importing the same source again must not create duplicate messages or silently overwrite conflicting source records.
+- [x] Implement rebuildable full-text and structured-index routines from the preserved archive.
+- [x] Keep scene-block and scene-state tables available in the foundational schema, even though their active population/update workflows arrive in later milestones.
+- [x] Add tests for schema constraints, exact message preservation, ordering, stable identity, repeat imports, conflicting duplicates, malformed input handling, and safe index rebuilds.
+- [x] **Milestone gate:** all archive/import/index regression tests pass; derived-index failures cannot corrupt source records.
 
 ### Milestone 2 — Hybrid Retrieval, RRF Fusion, and Contiguous Window Builder
 - [ ] Implement Layer A retrieval using SQLite FTS5/BM25 plus metadata, speaker/participant, conversation, and chronological filters.
@@ -310,3 +310,19 @@ Implementation should proceed through four gated milestones. Each milestone must
 
 **Implementation consequence:** Milestone 1 uses Node.js `node:sqlite` directly. Milestone 2's vector layer must preserve the no-native-build constraint; benchmarking may compare portable implementations, but a native extension such as sqlite-vec cannot become a mandatory dependency.
 
+
+
+## 13. Implementation Progress
+
+### Milestone 1 — Complete
+- [x] Node.js `node:sqlite` schema and FTS5 archive foundation implemented.
+- [x] Original message rows protected by SQLite triggers against update and deletion.
+- [x] Transactional, idempotent JSONL importer implemented with stable identity and conflict rollback.
+- [x] Rebuildable FTS5 index routine implemented.
+- [x] Regression tests cover schema, exact source preservation/order, idempotency, conflict rollback, malformed input, FTS search/rebuild, and archive immutability.
+- [x] GitHub Actions passed on Node.js 22 and 24 without native dependencies.
+- [x] **Milestone 1 gate passed.**
+
+Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](https://github.com/princesparrow2004/AmnesicEngine/pull/1)
+
+**Boundary:** Milestone 1 is implemented on the feature branch and verified by CI. It is not merged into `main` yet. Milestone 2 must wait until PR #1 is merged.

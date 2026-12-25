@@ -1,0 +1,14 @@
+{
+  "name": "amnesic-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Evidence-first conversation retrieval engine",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "test:watch": "node --test --watch"
+  }
+}
