@@ -9,9 +9,15 @@ export function buildContextWindows(db,anchors,{windowSize=5,expandIf=null}={}) 
   for(const anchor of items){const index=byId.get(anchor.source_message_id);if(index==null)continue;
    let left=Math.floor((windowSize-1)/2),right=windowSize-1-left;
    let start=Math.max(0,index-left),end=Math.min(all.length-1,index+right);
-   while(typeof expandIf==='function'&&((start>0&&expandIf({side:'before',boundary:messageView(all[start-1]),window:all.slice(start,end+1).map(messageView),anchor}) )||(end<all.length-1&&expandIf({side:'after',boundary:messageView(all[end+1]),window:all.slice(start,end+1).map(messageView),anchor})))){
-    if(start>0&&expandIf({side:'before',boundary:messageView(all[start-1]),window:all.slice(start,end+1).map(messageView),anchor}))start--;
-    if(end<all.length-1&&expandIf({side:'after',boundary:messageView(all[end+1]),window:all.slice(start,end+1).map(messageView),anchor}))end++;
+   if(typeof expandIf==='function'){
+    while(true){
+     let changed=false;
+     const current=all.slice(start,end+1).map(messageView);
+     if(start>0&&expandIf({side:'before',boundary:messageView(all[start-1]),window:current,anchor})){start--;changed=true;}
+     const updated=all.slice(start,end+1).map(messageView);
+     if(end<all.length-1&&expandIf({side:'after',boundary:messageView(all[end+1]),window:updated,anchor})){end++;changed=true;}
+     if(!changed)break;
+    }
    }
    ranges.push({conversationId,start,end,anchorIds:[anchor.source_message_id]});
   }
