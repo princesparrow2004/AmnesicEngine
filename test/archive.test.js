@@ -80,7 +80,7 @@ test('rejects invalid UTF-8, malformed metadata, NUL and lone surrogates without
  const {writeFile:writeBytes}=await import('node:fs/promises');
  await writeBytes(bad,Buffer.from([0x7b,0x22,0x78,0x22,0x3a,0xff,0x7d]));
  await assert.rejects(importJsonl(db,bad),/not valid UTF-8/);
- for(const record of [{...rows[0],metadata:[]},{...rows[0],metadata:null},{...rows[0],content:'a\\0b'},{...rows[0],content:'\\ud800'}]){
+ for(const record of [{...rows[0],metadata:[]},{...rows[0],metadata:null},{...rows[0],content:'a'+String.fromCharCode(0)+'b'},{...rows[0],content:String.fromCharCode(0xD800)}]){
   await writeFile(bad,JSON.stringify(record));await assert.rejects(importJsonl(db,bad),/metadata must be|NUL character|unpaired UTF-16 surrogate/);
  }
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,0);await rm(bad);
