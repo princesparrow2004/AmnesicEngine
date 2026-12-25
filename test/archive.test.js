@@ -72,7 +72,7 @@ test('metadata key order does not create false duplicate conflicts',async t=>{
  assert.deepEqual(await importJsonl(db,reordered),{imported:0,skipped:1,lines:1});await rm(reordered);
 });
 test('strips a leading UTF-8 BOM',async t=>{
- const {db,inputPath}=await fixture(t,rows), bom=inputPath+'.bom';await writeFile(bom,'\\uFEFF'+JSON.stringify(rows[0]));
+ const {db,inputPath}=await fixture(t,rows), bom=inputPath+'.bom';await writeFile(bom,String.fromCharCode(0xFEFF)+JSON.stringify(rows[0]));
  assert.equal((await importJsonl(db,bom)).imported,1);await rm(bom);
 });
 test('rejects invalid UTF-8, malformed metadata, NUL and lone surrogates without writes',async t=>{
