@@ -2,7 +2,7 @@
 
 Evidence-first retrieval for long-form conversations. Original dialogue is the source of truth; derived indexes are rebuildable.
 
-## Current implementation: Milestones 1 and 2
+## Current implementation: Milestones 1, 2, and 3
 - Node.js built-in `node:sqlite`; no ORM or native addon.
 - SQLite relational archive and FTS5 full-text index.
 - Transactional, idempotent JSONL importer with conflicting-source detection.
