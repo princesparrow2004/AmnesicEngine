@@ -341,9 +341,9 @@ Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](ht
 - [x] Reject conflicting conversation titles rather than silently retaining stale metadata.
 - [x] Verify FTS index integrity against the external-content archive; do not treat external-content row counts as proof of index health.
 - [x] Add regression tests for replacement attacks, coercive sequences, metadata key ordering, BOM/encoding/text edge cases, title conflicts, FTS corruption, and transaction interleaving.
-- [ ] Run the full regression suite on Node.js 22 and 24 and confirm CI passes.
+- [x] Run the full regression suite on Node.js 22.24 and 24.24; all 15 archive tests pass on both versions (CI run 51813285834).
 - [ ] Review Milestone 2 against the hardened schema and rerun its combined regression suite.
-- [ ] **Milestone 1.1 gate:** no archive overwrite/replacement path, no partial writes on invalid imports, and all archive + retrieval tests pass.
+- [ ] **Milestone 1.1 gate:** no archive overwrite/replacement path, no partial writes on invalid imports, and all archive + retrieval tests pass. Archive suite passes; combined retrieval validation remains pending.
 
 **Implementation branch:** `milestone-1.1-archive-integrity`.
 
