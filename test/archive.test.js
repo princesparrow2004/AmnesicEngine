@@ -51,3 +51,55 @@ test('archived source messages cannot be updated or deleted',async t=>{
  assert.throws(()=>db.prepare("DELETE FROM messages WHERE source_message_id='m1'").run(),/archived messages are immutable/);
  assert.equal(db.prepare("SELECT content FROM messages WHERE source_message_id='m1'").get().content,'You always do that.');
 });
+
+test('strictly rejects coerced or unsafe sequence values before writing',async t=>{
+ const {db,inputPath}=await fixture(t,rows), bad=inputPath+'.bad';
+ for(const sequence of ['',[],true,-1,1.5,'1x',Number.MAX_SAFE_INTEGER+1]){
+  await writeFile(bad,JSON.stringify({...rows[0],sequence}));
+  await assert.rejects(importJsonl(db,bad),/sequence must be a non-negative safe integer/);
+ }
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,0);await rm(bad);
+});
+test('REPLACE cannot bypass immutable message triggers or desynchronize FTS',async t=>{
+ const {db,inputPath}=await fixture(t,rows);await importJsonl(db,inputPath);
+ assert.throws(()=>db.prepare("INSERT OR REPLACE INTO messages(id,conversation_id,source_message_id,sequence,speaker,content,timestamp,metadata_json,content_sha256,imported_at) SELECT id,conversation_id,source_message_id,sequence,speaker,'rewritten',timestamp,metadata_json,content_sha256,imported_at FROM messages WHERE source_message_id='m1'").run(),/archived messages are immutable|already exists/);
+ assert.equal(db.prepare("SELECT content FROM messages WHERE source_message_id='m1'").get().content,'You always do that.');
+ assert.equal(db.prepare("SELECT COUNT(*) AS n FROM messages_fts WHERE messages_fts MATCH 'rewritten'").get().n,0);
+});
+test('metadata key order does not create false duplicate conflicts',async t=>{
+ const {db,inputPath}=await fixture(t,[{...rows[0],metadata:{z:1,a:{y:2,x:3}}}]);await importJsonl(db,inputPath);
+ const reordered=inputPath+'.reordered';await writeFile(reordered,JSON.stringify({...rows[0],metadata:{a:{x:3,y:2},z:1}}));
+ assert.deepEqual(await importJsonl(db,reordered),{imported:0,skipped:1,lines:1});await rm(reordered);
+});
+test('strips a leading UTF-8 BOM',async t=>{
+ const {db,inputPath}=await fixture(t,rows), bom=inputPath+'.bom';await writeFile(bom,'\\uFEFF'+JSON.stringify(rows[0]));
+ assert.equal((await importJsonl(db,bom)).imported,1);await rm(bom);
+});
+test('rejects invalid UTF-8, malformed metadata, NUL and lone surrogates without writes',async t=>{
+ const {db,inputPath}=await fixture(t,rows), bad=inputPath+'.bad';
+ const {writeFile:writeBytes}=await import('node:fs/promises');
+ await writeBytes(bad,Buffer.from([0x7b,0x22,0x78,0x22,0x3a,0xff,0x7d]));
+ await assert.rejects(importJsonl(db,bad),/not valid UTF-8/);
+ for(const record of [{...rows[0],metadata:[]},{...rows[0],metadata:null},{...rows[0],content:'a\\0b'},{...rows[0],content:'\\ud800'}]){
+  await writeFile(bad,JSON.stringify(record));await assert.rejects(importJsonl(db,bad),/metadata must be|NUL character|unpaired UTF-16 surrogate/);
+ }
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,0);await rm(bad);
+});
+test('changed conversation title is rejected instead of silently ignored',async t=>{
+ const {db,inputPath}=await fixture(t,rows);await importJsonl(db,inputPath);
+ const changed=inputPath+'.title';await writeFile(changed,JSON.stringify({...rows[0],conversation_title:'Different title'}));
+ await assert.rejects(importJsonl(db,changed),/conflicting conversation title/);await rm(changed);
+});
+test('FTS integrity check detects an index that no longer matches the archive',async t=>{
+ const {db,inputPath}=await fixture(t,rows);await importJsonl(db,inputPath);
+ db.exec("INSERT INTO messages_fts(messages_fts) VALUES('delete-all')");
+ assert.throws(()=>db.exec("INSERT INTO messages_fts(messages_fts,rank) VALUES('integrity-check',1)"));
+ assert.deepEqual(rebuildIndexes(db),{messages:3,ftsRows:3});
+});
+test('import completes its transaction before yielding control to other connection work',async t=>{
+ const {db,inputPath}=await fixture(t,rows);
+ const pending=importJsonl(db,inputPath);
+ db.prepare("INSERT INTO conversations(id,source_key,imported_at) VALUES('other','other','now')").run();
+ assert.deepEqual(await pending,{imported:3,skipped:0,lines:3});
+ assert.ok(db.prepare("SELECT id FROM conversations WHERE id='other'").get());
+});
