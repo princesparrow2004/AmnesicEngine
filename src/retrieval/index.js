@@ -5,8 +5,10 @@ import {reciprocalRankFusion} from './rrf.js';
 import {buildContextWindows} from './windows.js';
 export async function retrieve(db,{query,queryVector=null,filters={},semanticIndex=null,limit=20,windowSize=5,rrfK=60,expandIf=null}={}) {
  const f=normalizeFilters({...filters,limit:Math.max(limit*4,filters.limit??0)});
- const lexical=searchLexical(db,{query,filters:f,limit:f.limit});
+ const lexicalRaw=searchLexical(db,{query,filters:f,limit:f.limit});
  const metadata=searchMetadata(db,{filters:f,limit:f.limit});
+ const metadataAllowed=new Set(metadata.map(m=>m.conversation_id+'\\0'+m.source_message_id));
+ const lexical=(f.tags.length||f.participants.length)?lexicalRaw.filter(m=>metadataAllowed.has(m.conversation_id+'\\0'+m.source_message_id)):lexicalRaw;
  const layerA=reciprocalRankFusion([lexical,metadata],{k:rrfK,limit:f.limit}).map((r,i)=>({...r,source:'layer-a',rank:i+1}));
  let semantic=[];
  if(semanticIndex&&queryVector){
@@ -23,6 +25,7 @@ export async function retrieve(db,{query,queryVector=null,filters={},semanticInd
     if(f.toTimestamp&&(!m.timestamp||m.timestamp>f.toTimestamp))continue;
     if(f.minSequence!=null&&m.sequence<f.minSequence)continue;
     if(f.maxSequence!=null&&m.sequence>f.maxSequence)continue;
+    if((f.tags.length||f.participants.length)&&!metadataAllowed.has(m.conversation_id+'\\0'+m.source_message_id))continue;
     semantic.push({...m,metadata:JSON.parse(m.metadata_json),rank:h.rank,score:h.score,source:'semantic'});
    }
   }
