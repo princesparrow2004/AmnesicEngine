@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestEngine, buildMessageSnapshot, formatStickySlots, insertPromptAtDepth } from '../extension/client.js';
+import { requestEngine, buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, trimArchivedPromptMessages, insertMessageAtDepth } from '../extension/client.js';
 
 test('extension skips cleanly when the local service is offline', async () => {
     const result = await requestEngine('http://127.0.0.1:4317', '/v1/observe', {}, 250, async () => { throw new Error('offline'); });
@@ -54,4 +54,83 @@ test('extension module loads against tagged-template-only SillyTavern translatio
     assert.equal(calls.length, 0, 'plain strings must not be passed to ctx.t');
     context.translate = value => 'translated:' + value;
     assert.equal(extension.tr('Connected'), 'translated:Connected');
+});
+
+test('archived prompt trimming removes only exact archived old dialogue and keeps recent messages', () => {
+    const chat = [
+        { is_user: true, mes: 'old question' },
+        { name: 'Mira', mes: 'old answer' },
+        { is_user: true, mes: 'recent question' },
+        { name: 'Mira', mes: 'recent answer' }
+    ];
+    const prompt = [
+        { role: 'system', content: 'Character card and static lore' },
+        { role: 'user', content: 'old question' },
+        { role: 'assistant', content: 'old answer' },
+        { role: 'user', content: 'recent question' },
+        { role: 'assistant', content: 'recent answer' }
+    ];
+    const result = trimArchivedPromptMessages(prompt, chat, [0, 1], 2);
+    assert.equal(result.removed, 2);
+    assert.deepEqual(result.messages.map(message => message.content), ['Character card and static lore', 'recent question', 'recent answer']);
+    assert.equal(prompt.length, 5, 'the source outgoing array is not mutated by the pure filter');
+});
+
+test('unarchived, mismatched, system and tool prompt messages fail open individually', () => {
+    const chat = [
+        { is_user: true, mes: 'old question' },
+        { name: 'Mira', mes: 'old answer' },
+        { is_user: true, mes: 'new question' }
+    ];
+    const prompt = [
+        { role: 'system', content: 'prefix' },
+        { role: 'user', content: 'old question' },
+        { role: 'assistant', content: 'edited answer not in archive' },
+        { role: 'tool', content: 'tool output' },
+        { role: 'user', content: 'new question' }
+    ];
+    const result = trimArchivedPromptMessages(prompt, chat, [0], 1);
+    assert.deepEqual(result.messages, [prompt[0], prompt[2], prompt[3], prompt[4]]);
+});
+
+test('hidden character messages are archived as dialogue while system banners are excluded', () => {
+    const snapshot = buildMessageSnapshot([
+        { is_system: true, name: 'Mira', mes: 'Hidden dialogue that should be archived.' },
+        { is_system: true, mes: 'System notification banner.' },
+        { is_user: true, mes: 'Visible user line.' }
+    ], 'hidden-chat');
+    assert.equal(snapshot.length, 2);
+    assert.equal(snapshot[0].speaker, 'Mira');
+    assert.equal(snapshot[0].metadata.is_hidden, true);
+    assert.equal(snapshot[1].content, 'Visible user line.');
+});
+
+test('retrieved context can be inserted at depth zero after the recent prompt suffix', () => {
+    const prompt = [{ role: 'system', content: 'prefix' }, { role: 'user', content: 'recent' }];
+    insertMessageAtDepth(prompt, '[retrieved]', 0);
+    assert.deepEqual(prompt.map(message => message.content), ['prefix', 'recent', '[retrieved]']);
+});
+
+test('duplicate dialogue fails open rather than risking removal of a newer identical turn', () => {
+    const chat = [
+        { is_user: true, mes: 'same line' },
+        { is_user: true, mes: 'same line' }
+    ];
+    const prompt = [{ role: 'user', content: 'same line' }];
+    const result = trimArchivedPromptMessages(prompt, chat, [0], 1);
+    assert.equal(result.removed, 0);
+    assert.deepEqual(result.messages, prompt);
+});
+
+test('server-offline archive verification leaves the outgoing prompt untouched', async () => {
+    const prompt = [{ role: 'user', content: 'old line' }, { role: 'assistant', content: 'recent line' }];
+    const chat = [{ is_user: true, mes: 'old line' }, { name: 'Mira', mes: 'recent line' }];
+    const coverage = await requestEngine('http://127.0.0.1:4317', '/v1/archive/coverage', {
+        conversationId: 'offline-chat', messages: []
+    }, 250, async () => { throw new Error('offline'); });
+    const outgoing = coverage.ok
+        ? trimArchivedPromptMessages(prompt, chat, coverage.data.archivedSequences, 1).messages
+        : prompt;
+    assert.equal(coverage.ok, false);
+    assert.deepEqual(outgoing, prompt);
 });

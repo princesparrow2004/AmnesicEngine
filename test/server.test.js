@@ -71,6 +71,30 @@ test('HTTP import, lexical retrieval, sticky assembly and state routes work with
     assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 8);
 });
 
+test('archive coverage confirms only exact active revisions for prompt trimming', async t => {
+    const { base } = await runningServer(t);
+    const post = (path, body) => fetch(base + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const conversationId = 'coverage-chat';
+    const archived = messages.slice(0, 4);
+    const imported = await post('/v1/import', { conversationId, messages: archived });
+    assert.equal(imported.status, 200);
+    const coverage = await post('/v1/archive/coverage', {
+        conversationId,
+        messages: [
+            { sequence: 0, speaker: 'Mira', content: archived[0].content },
+            { sequence: 1, speaker: 'Jon', content: archived[1].content },
+            { sequence: 2, speaker: 'Mira', content: 'edited after import' },
+            { sequence: 9, speaker: 'Mira', content: 'not archived' }
+        ]
+    });
+    assert.equal(coverage.status, 200);
+    assert.deepEqual((await coverage.json()).archivedSequences, [0, 1]);
+    const missing = await post('/v1/archive/coverage', { conversationId: 'not-imported', messages: archived });
+    assert.deepEqual((await missing.json()).archivedSequences, []);
+});
+
 test('external SillyTavern scene analysis is not replaced by server heuristics and can be persisted', async t => {
     const { base } = await runningServer(t);
     const post = (path, body) => fetch(base + path, {

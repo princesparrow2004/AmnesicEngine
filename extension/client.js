@@ -26,8 +26,8 @@ export function buildMessageSnapshot(chat = [], conversationId = 'active-chat', 
         speaker: message.is_user ? 'user' : (message.name ?? (message.is_system ? 'system' : 'assistant')),
         content: String(message.mes ?? message.content ?? ''),
         timestamp: message.send_date ?? null,
-        metadata: { is_user: Boolean(message.is_user), is_system: Boolean(message.is_system) }
-    })).filter(message => message.content.length > 0);
+        metadata: { is_user: Boolean(message.is_user), is_system: Boolean(message.is_system), is_hidden: Boolean(message.is_system) }
+    })).filter((message, offset) => message.content.length > 0 && !(chat[start + offset]?.is_system && !chat[start + offset]?.is_user && !chat[start + offset]?.name));
 }
 
 export function formatStickySlots(slots = []) {
@@ -46,4 +46,59 @@ export function insertPromptAtDepth(prompt, chat = [], depth = 3, content = '') 
     const index = prompt.lastIndexOf(anchor);
     if (index < 0) return prompt;
     return prompt.slice(0, index) + content + '\n\n' + prompt.slice(index);
+}
+
+function promptContent(message) {
+    if (typeof message?.content === 'string') return message.content;
+    if (typeof message?.mes === 'string') return message.mes;
+    return null;
+}
+function promptRole(message) {
+    if (message?.is_user || message?.role === 'user') return 'user';
+    if (message?.is_system || message?.role === 'system' || message?.role === 'developer') return 'system';
+    if (message?.role === 'assistant' || (!message?.is_user && !message?.is_system && message?.mes !== undefined)) return 'assistant';
+    return String(message?.role ?? '');
+}
+export function trimArchivedPromptMessages(promptMessages, chat, archivedSequences, recentMessageCount = 40) {
+    if (!Array.isArray(promptMessages) || !Array.isArray(chat) || !Array.isArray(archivedSequences)) {
+        return { messages: promptMessages, removed: 0 };
+    }
+    const keep = Math.max(0, Number.isFinite(Number(recentMessageCount)) ? Math.floor(Number(recentMessageCount)) : 40);
+    const cutoff = Math.max(0, chat.length - keep);
+    const archived = new Set(archivedSequences.filter(Number.isSafeInteger));
+    const queues = new Map(), totalOccurrences = new Map();
+    for (let sequence = 0; sequence < chat.length; sequence++) {
+        const source = chat[sequence];
+        if (!source || source.is_system && !source.is_user && !source.name) continue;
+        const content = String(source.mes ?? source.content ?? '');
+        if (!content) continue;
+        const role = source.is_user ? 'user' : (source.is_system ? 'system' : 'assistant');
+        const key = role + '\\0' + content;
+        totalOccurrences.set(key, (totalOccurrences.get(key) ?? 0) + 1);
+        if (sequence < cutoff) {
+            if (!queues.has(key)) queues.set(key, []);
+            queues.get(key).push(sequence);
+        }
+    }
+    const consumed = new Map();
+    let removed = 0;
+    const messages = promptMessages.filter(message => {
+        const content = promptContent(message), role = promptRole(message);
+        if (content === null || !['user', 'assistant'].includes(role)) return true;
+        const key = role + '\\0' + content, queue = queues.get(key);
+        if (!queue?.length || totalOccurrences.get(key) !== 1) return true;
+        const offset = consumed.get(key) ?? 0;
+        if (offset >= queue.length) return true;
+        const sequence = queue[offset];
+        consumed.set(key, offset + 1);
+        if (archived.has(sequence)) { removed++; return false; }
+        return true;
+    });
+    return { messages, removed, cutoff };
+}
+export function insertMessageAtDepth(messages, content, depth = 0) {
+    if (!Array.isArray(messages) || !content) return messages;
+    const safeDepth = Math.max(0, Math.min(20, Number(depth) || 0));
+    messages.splice(Math.max(0, messages.length - safeDepth), 0, { role: 'system', content });
+    return messages;
 }

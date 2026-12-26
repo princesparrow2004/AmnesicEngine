@@ -1,10 +1,10 @@
-import { buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, requestEngine } from './client.js';
+import { buildMessageSnapshot, formatStickySlots, insertMessageAtDepth, trimArchivedPromptMessages, requestEngine } from './client.js';
 
 const MODULE = 'amnesic_engine';
 const TEMPLATE = 'third-party/AmnesicEngine';
 const DEFAULTS = Object.freeze({
     enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 15000, importTimeoutMs: 120000, retrievalTimeoutMs: 15000, rawContextWindow: 40,
-    depth: 3, windowSize: 5, embeddingsProfile: '', sceneProfile: '',
+    depth: 0, windowSize: 5, trimArchivedContext: true, recentMessageCount: 40, embeddingsProfile: '', sceneProfile: '',
     embeddingsProvider: 'disabled', embeddingsUrl: '', embeddingsModel: '',
     sceneProvider: 'disabled', sceneUrl: '', sceneModel: '', sceneGeminiSafetyMode: 'block-none'
 });
@@ -77,6 +77,26 @@ async function requestJson(path, body = null) {
 function snapshot(ctx, limit = Infinity) {
     return buildMessageSnapshot(Array.isArray(ctx.chat) ? ctx.chat : [], currentConversation(ctx), limit);
 }
+async function trimPromptIfArchived(promptMessages, ctx) {
+    const s = settings(), chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    if (!s.enabled || !s.trimArchivedContext || !Array.isArray(promptMessages) || !chat.length) return { removed: 0 };
+    const configuredKeep = Number(s.recentMessageCount);
+    const keep = Math.max(0, Math.min(500, Number.isFinite(configuredKeep) ? configuredKeep : 40));
+    const cutoff = Math.max(0, chat.length - keep);
+    if (!cutoff) return { removed: 0 };
+    const candidates = buildMessageSnapshot(chat.slice(0, cutoff), currentConversation(ctx));
+    if (!candidates.length) return { removed: 0 };
+    const coverage = await requestEngine(s.serverUrl, '/v1/archive/coverage', {
+        conversationId: currentConversation(ctx), messages: candidates
+    }, Number(s.retrievalTimeoutMs) || 15000);
+    if (!coverage.ok || !Array.isArray(coverage.data?.archivedSequences)) return { removed: 0, failedOpen: true };
+    const result = trimArchivedPromptMessages(promptMessages, chat, coverage.data.archivedSequences, keep);
+    if (result.removed) {
+        promptMessages.splice(0, promptMessages.length, ...result.messages);
+        updateStatus(tr('Archived context trimmed: ') + result.removed, 'ok');
+    }
+    return result;
+}
 function retrievalBody(ctx) {
     const s = settings(), messages = snapshot(ctx, 12);
     const latestUser = [...(ctx.chat ?? [])].reverse().find(message => message.is_user);
@@ -116,19 +136,17 @@ async function getInjection(ctx) {
 async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
     if (eventData?.dryRun || !Array.isArray(eventData?.chat)) return;
+    await trimPromptIfArchived(eventData.chat, ctx);
     const content = await getInjection(ctx);
     if (!content || !Array.isArray(eventData.chat)) return;
-    const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
-    eventData.chat.splice(Math.max(0, eventData.chat.length - depth), 0, { role: 'system', content });
+    insertMessageAtDepth(eventData.chat, content, settings().depth);
 }
 async function onGenerateAfterData(generateData, dryRun) {
     const ctx = SillyTavern.getContext();
-    if (dryRun || !generateData || typeof generateData.prompt !== 'string') return;
+    if (dryRun || !Array.isArray(generateData?.prompt)) return;
+    await trimPromptIfArchived(generateData.prompt, ctx);
     const content = await getInjection(ctx);
-    if (!content || typeof generateData.prompt !== 'string') return;
-    const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
-    const updated = insertPromptAtDepth(generateData.prompt, ctx.chat ?? [], depth, content);
-    if (updated !== generateData.prompt) generateData.prompt = updated;
+    if (content && Array.isArray(generateData.prompt)) insertMessageAtDepth(generateData.prompt, content, settings().depth);
 }
 
 async function importCurrentChat() {
@@ -286,7 +304,7 @@ async function onActivate() {
     if (modalElement) document.body.appendChild(modalElement);
     for (const [id, key, transform] of [
         ['ae-enabled', 'enabled', Boolean], ['ae-server-url', 'serverUrl'], ['ae-timeout', 'timeoutMs', Number],
-        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number],
+        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number], ['ae-trim-archived', 'trimArchivedContext', Boolean], ['ae-recent-messages', 'recentMessageCount', Number],
         ['ae-embedding-profile', 'embeddingsProfile'], ['ae-scene-profile', 'sceneProfile'],
         ['ae-embedding-provider', 'embeddingsProvider'], ['ae-embedding-url', 'embeddingsUrl'], ['ae-embedding-model', 'embeddingsModel'],
         ['ae-scene-provider', 'sceneProvider'], ['ae-scene-url', 'sceneUrl'], ['ae-scene-model', 'sceneModel'], ['ae-scene-gemini-safety-mode', 'sceneGeminiSafetyMode']
