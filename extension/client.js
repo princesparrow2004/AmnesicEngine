@@ -66,16 +66,19 @@ export function trimArchivedPromptMessages(promptMessages, chat, archivedSequenc
     const keep = Math.max(0, Number.isFinite(Number(recentMessageCount)) ? Math.floor(Number(recentMessageCount)) : 40);
     const cutoff = Math.max(0, chat.length - keep);
     const archived = new Set(archivedSequences.filter(Number.isSafeInteger));
-    const queues = new Map();
-    for (let sequence = 0; sequence < cutoff; sequence++) {
+    const queues = new Map(), totalOccurrences = new Map();
+    for (let sequence = 0; sequence < chat.length; sequence++) {
         const source = chat[sequence];
         if (!source || source.is_system && !source.is_user && !source.name) continue;
         const content = String(source.mes ?? source.content ?? '');
         if (!content) continue;
         const role = source.is_user ? 'user' : (source.is_system ? 'system' : 'assistant');
         const key = role + '\\0' + content;
-        if (!queues.has(key)) queues.set(key, []);
-        queues.get(key).push(sequence);
+        totalOccurrences.set(key, (totalOccurrences.get(key) ?? 0) + 1);
+        if (sequence < cutoff) {
+            if (!queues.has(key)) queues.set(key, []);
+            queues.get(key).push(sequence);
+        }
     }
     const consumed = new Map();
     let removed = 0;
@@ -83,7 +86,7 @@ export function trimArchivedPromptMessages(promptMessages, chat, archivedSequenc
         const content = promptContent(message), role = promptRole(message);
         if (content === null || !['user', 'assistant'].includes(role)) return true;
         const key = role + '\\0' + content, queue = queues.get(key);
-        if (!queue?.length) return true;
+        if (!queue?.length || totalOccurrences.get(key) !== 1) return true;
         const offset = consumed.get(key) ?? 0;
         if (offset >= queue.length) return true;
         const sequence = queue[offset];
