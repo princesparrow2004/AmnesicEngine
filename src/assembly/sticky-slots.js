@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 function identityFor(window){const ids=Array.isArray(window.anchorMessageIds)&&window.anchorMessageIds.length?[...window.anchorMessageIds].sort():window.messages.map(m=>m.sourceMessageId);return createHash('sha256').update(window.conversationId+'\0'+ids.join('\0')).digest('hex');}
-function estimateTokens(window){return Math.max(1,Math.ceil(window.messages.reduce((n,m)=>n+(m.content??'').length+(m.speaker??'').length,0)/4));}
+function estimateTokens(window){const chars=window.messages.reduce((n,m)=>n+(m.content??'').length+(m.speaker??'').length,0);return Math.max(1,Math.ceil(chars/3.6));}
 function mergeOverlappingCandidates(candidates){
  const sorted=candidates.filter(w=>w&&Array.isArray(w.messages)&&w.messages.length).map(w=>({...w,score:Number.isFinite(w.rrfScore)?w.rrfScore:(Number.isFinite(w.score)?w.score:(Number.isFinite(w.priority)?w.priority:0))})).sort((a,b)=>a.conversationId.localeCompare(b.conversationId)||(a.startSequence??0)-(b.startSequence??0)||(a.endSequence??0)-(b.endSequence??0));
  const merged=[];
@@ -80,7 +80,7 @@ export function assembleStickySlots(db,{conversationId,candidates=[],generationT
     actions.replaced.push({removed:weakest.window_key,added:item.key});index=weakest.slot_index;
    }
    if(index<0)continue;
-   const meta={window:{conversationId,startSequence:item.window.startSequence,endSequence:item.window.endSequence,sceneLabel:item.window.sceneLabel??null,header:item.window.header??'',anchorMessageIds:item.window.anchorMessageIds??[]}};
+   const meta={window:{conversationId,startSequence:item.window.startSequence,endSequence:item.window.endSequence,sceneLabel:item.window.sceneLabel??null,header:item.window.header??'',anchorMessageIds:item.window.anchorMessageIds??[],evidence:item.window.evidence??[]}};
    const now=new Date().toISOString();
    db.prepare('INSERT INTO assembly_slots(conversation_id,slot_index,window_key,scene_key,message_ids_json,window_meta_json,first_turn,last_relevant_turn,expires_at_turn,priority,token_cost,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
     .run(conversationId,index,item.key,sceneKey,JSON.stringify(item.ids),JSON.stringify(meta),generationTurn,generationTurn,generationTurn+ttl,item.score,item.cost,now,now);
