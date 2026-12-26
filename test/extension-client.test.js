@@ -110,3 +110,27 @@ test('retrieved context can be inserted at depth zero after the recent prompt su
     insertMessageAtDepth(prompt, '[retrieved]', 0);
     assert.deepEqual(prompt.map(message => message.content), ['prefix', 'recent', '[retrieved]']);
 });
+
+test('duplicate dialogue fails open rather than risking removal of a newer identical turn', () => {
+    const chat = [
+        { is_user: true, mes: 'same line' },
+        { is_user: true, mes: 'same line' }
+    ];
+    const prompt = [{ role: 'user', content: 'same line' }];
+    const result = trimArchivedPromptMessages(prompt, chat, [0], 1);
+    assert.equal(result.removed, 0);
+    assert.deepEqual(result.messages, prompt);
+});
+
+test('server-offline archive verification leaves the outgoing prompt untouched', async () => {
+    const prompt = [{ role: 'user', content: 'old line' }, { role: 'assistant', content: 'recent line' }];
+    const chat = [{ is_user: true, mes: 'old line' }, { name: 'Mira', mes: 'recent line' }];
+    const coverage = await requestEngine('http://127.0.0.1:4317', '/v1/archive/coverage', {
+        conversationId: 'offline-chat', messages: []
+    }, 250, async () => { throw new Error('offline'); });
+    const outgoing = coverage.ok
+        ? trimArchivedPromptMessages(prompt, chat, coverage.data.archivedSequences, 1).messages
+        : prompt;
+    assert.equal(coverage.ok, false);
+    assert.deepEqual(outgoing, prompt);
+});
