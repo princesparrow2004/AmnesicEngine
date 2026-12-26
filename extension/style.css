@@ -87,3 +87,11 @@
     grid-column: auto;
   }
 }
+
+/* Modal is portalled to body so ST drawers and transformed settings panels cannot clip it. */
+.ae-modal[hidden]{display:none!important}
+.ae-modal{position:fixed!important;inset:0!important;z-index:2147483000!important;display:grid!important;place-items:center!important;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom))!important;background:rgba(0,0,0,.82)!important;overflow:auto!important}
+.ae-modal-card{width:min(560px,calc(100vw - 24px))!important;max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom))!important;max-height:calc(100vh - 24px)!important;display:grid!important;grid-template-rows:auto minmax(0,1fr)!important;overflow:hidden!important;margin:auto!important;border:1px solid #24516a!important;border-radius:12px!important;background:#070d15!important;box-shadow:0 18px 70px #000c!important}
+.ae-modal-card header{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid #1d3548;color:#38bdf8}
+.ae-modal-body{overflow:auto!important;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:14px;color:#dbe8f2;background:#070d15}
+.ae-scene-manual[hidden]{display:none!important}
