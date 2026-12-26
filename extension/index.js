@@ -11,6 +11,7 @@ const DEFAULTS = Object.freeze({
 });
 const runtimeKeys = { embeddings: '', sceneAnalysis: '' };
 let root = null;
+let boundEvents = null;
 let lastResultKey = '';
 let lastResultPromise = null;
 
@@ -40,6 +41,8 @@ function updateStatus(message, state = '') {
     element.textContent = message;
     element.classList.remove('ok', 'error');
     if (state) element.classList.add(state);
+    const diagnostics = root?.querySelector('.ae-diagnostics');
+    if (diagnostics) diagnostics.textContent = message;
 }
 function showModal(title, message) {
     const modal = root?.querySelector('.ae-modal');
@@ -121,15 +124,23 @@ async function importCurrentChat() {
     updateStatus('Chat imported', 'ok');
     showModal('Import Complete', 'Imported: ' + data.imported + '\nSkipped: ' + data.skipped + '\nEmbeddings: ' + (data.embeddings?.embedded ?? 0) + '\nPending embeddings: ' + (data.embeddings?.remaining ?? 0));
 }
-async function testServer() {
-    try { await requestJson('/health'); updateStatus('Connected', 'ok'); showModal('Engine', 'Service ready.'); }
-    catch (error) { updateStatus(error.message, 'error'); showModal('Connection Failed', error.message); }
+async function testServer(showResult = true) {
+    try {
+        await requestJson('/health');
+        updateStatus('Connected', 'ok');
+        if (showResult) showModal('Engine', 'Service ready.');
+    } catch (error) {
+        updateStatus(error.message, 'error');
+        if (showResult) showModal('Connection Failed', error.message);
+    }
 }
 async function refreshProfiles() {
     try {
         const data = await requestJson('/v1/providers');
         for (const id of ['ae-embedding-profile', 'ae-scene-profile']) {
-            const select = root.querySelector('#' + id), selected = select.value;
+            const select = root.querySelector('#' + id);
+            const key = id === 'ae-embedding-profile' ? 'embeddingsProfile' : 'sceneProfile';
+            const selected = settings()[key] ?? select.value;
             select.replaceChildren(new Option('Server default', ''));
             for (const profile of data.profiles ?? []) select.add(new Option(profile.name + ' · ' + profile.provider, profile.name));
             select.value = selected;
@@ -144,13 +155,15 @@ async function testProvider(task) {
 }
 function bindField(id, key, transform = value => value) {
     const element = root.querySelector('#' + id);
-    element.value = settings()[key] ?? element.value;
+    if (element.type === 'checkbox') element.checked = Boolean(settings()[key]);
+    else element.value = settings()[key] ?? element.value;
     element.addEventListener('change', () => {
         settings()[key] = transform(element.type === 'checkbox' ? element.checked : element.value);
         SillyTavern.getContext().saveSettingsDebounced();
     });
 }
 async function onActivate() {
+    if (root) return;
     const ctx = SillyTavern.getContext();
     ctx.extensionSettings[MODULE] = { ...DEFAULTS, ...(ctx.extensionSettings[MODULE] ?? {}) };
     const html = await renderExtensionTemplateAsync(TEMPLATE, 'settings');
@@ -186,12 +199,20 @@ async function onActivate() {
     root.querySelector('.ae-modal').addEventListener('click', event => { if (event.target.classList.contains('ae-modal')) hideModal(); });
     await refreshProfiles();
     const { eventSource, eventTypes } = ctx;
+    boundEvents = { eventSource, eventTypes };
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, onChatPromptReady);
     eventSource.on(eventTypes.GENERATE_AFTER_DATA, onGenerateAfterData);
-    await testServer();
+    await testServer(false);
 }
 function onClean() {
     const ctx = SillyTavern.getContext();
+    if (boundEvents) {
+        boundEvents.eventSource.removeListener(boundEvents.eventTypes.CHAT_COMPLETION_PROMPT_READY, onChatPromptReady);
+        boundEvents.eventSource.removeListener(boundEvents.eventTypes.GENERATE_AFTER_DATA, onGenerateAfterData);
+        boundEvents = null;
+    }
+    root?.remove();
+    root = null;
     delete ctx.extensionSettings[MODULE];
     ctx.saveSettingsDebounced();
     runtimeKeys.embeddings = ''; runtimeKeys.sceneAnalysis = '';

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAmnesicServer, createProviderAdapters, openDatabase } from '../src/index.js';
+import { createAmnesicServer, createProviderAdapters, loadSemanticIndex, openDatabase, storeEmbeddings } from '../src/index.js';
 
 async function runningServer(t, options = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'amnesic-http-test-'));
@@ -128,4 +128,87 @@ test('schema migration creates a separate optional embedding index', async t => 
     t.after(() => db.close());
     assert.equal(capabilities.schemaVersion, 5);
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='message_embeddings'").get());
+});
+
+test('OpenAI-compatible embedding adapter uses the embeddings endpoint and parses vectors', async () => {
+    let request;
+    const adapters = createProviderAdapters({
+        config: { profiles: {}, tasks: {} },
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return new Response(JSON.stringify({ data: [{ index: 0, embedding: [0.25, 0.75] }] }), { status: 200 });
+        }
+    });
+    const vectors = await adapters.embedTexts(['Mira: Hello'], {
+        provider: 'openai-compatible', baseUrl: 'https://provider.example/v1', model: 'embed-model', apiKey: 'private-token', retries: 0
+    });
+    assert.equal(request.url, 'https://provider.example/v1/embeddings');
+    assert.equal(request.options.headers.Authorization, 'Bearer private-token');
+    assert.deepEqual(vectors, [[0.25, 0.75]]);
+});
+
+test('OpenAI-compatible scene adapter calls chat completions and parses JSON state', async () => {
+    let request;
+    const adapters = createProviderAdapters({
+        config: { profiles: {}, tasks: {} },
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return new Response(JSON.stringify({ choices: [{ message: { content: '{"active_participants":["Mira"],"current_tension":false,"unresolved_threads":[],"emotional_register":"calm"}' } }] }), { status: 200 });
+        }
+    });
+    const result = await adapters.analyzeState({ previousState: {}, localSignals: {}, messages: [] }, {
+        provider: 'openai-compatible', baseUrl: 'https://provider.example/v1', model: 'scene-model', apiKey: 'private-token', retries: 0
+    });
+    assert.equal(request.url, 'https://provider.example/v1/chat/completions');
+    assert.equal(request.options.headers.Authorization, 'Bearer private-token');
+    assert.equal(result.state.active_participants[0], 'Mira');
+});
+
+test('Ollama model discovery uses the local tags endpoint', async () => {
+    let request;
+    const adapters = createProviderAdapters({
+        config: { profiles: {}, tasks: {} },
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return new Response(JSON.stringify({ models: [{ name: 'qwen2.5:7b' }, { name: 'nomic-embed-text' }] }), { status: 200 });
+        }
+    });
+    const result = await adapters.listModels('embeddings', {
+        provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'nomic-embed-text', retries: 0
+    });
+    assert.equal(request.url, 'http://127.0.0.1:11434/api/tags');
+    assert.deepEqual(result.models, ['nomic-embed-text', 'qwen2.5:7b']);
+});
+
+test('Gemini REST embedding adapter sends batchEmbedContents and parses values', async () => {
+    let request;
+    const adapters = createProviderAdapters({
+        config: { profiles: {}, tasks: {} },
+        fetchImpl: async (url, options) => {
+            request = { url, options };
+            return new Response(JSON.stringify({ embeddings: [{ values: [0.1, 0.9] }] }), { status: 200 });
+        }
+    });
+    const vectors = await adapters.embedTexts(['line'], {
+        provider: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'text-embedding-004', apiKey: 'gemini-secret', retries: 0
+    });
+    assert.match(request.url, /batchEmbedContents/);
+    assert.match(request.url, /key=gemini-secret/);
+    assert.deepEqual(vectors, [[0.1, 0.9]]);
+});
+
+test('stored embeddings remain derived data and can rebuild the semantic search index', async t => {
+    const { service, base } = await runningServer(t);
+    await fetch(base + '/v1/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: 'vector-chat', messages: [{ message_id: 'v1', sequence: 1, speaker: 'Mira', content: 'A source line.' }] })
+    });
+    storeEmbeddings(service.db, {
+        provider: 'openai-compatible@https://provider.example/v1', model: 'embed-model',
+        rows: [{ conversation_id: 'vector-chat', source_message_id: 'v1' }], vectors: [[1, 0]]
+    });
+    const index = loadSemanticIndex(service.db, 'openai-compatible@https://provider.example/v1', 'embed-model');
+    const hits = await index.search({ queryVector: [1, 0], conversationId: 'vector-chat' });
+    assert.equal(hits[0].messageId, 'v1');
+    assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 1);
 });
