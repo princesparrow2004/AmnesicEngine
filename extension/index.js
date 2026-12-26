@@ -33,8 +33,10 @@ function providerConfig(task, allowEmptyModel = false) {
     const profile = embedding ? s.embeddingsProfile : s.sceneProfile;
     if (profile?.startsWith('server:')) return { profile: profile.slice(7) };
     const provider = embedding ? s.embeddingsProvider : s.sceneProvider;
+    if (profile?.startsWith('st:')) return { provider, baseUrl: embedding ? s.embeddingsUrl || undefined : s.sceneUrl || undefined, model: embedding ? s.embeddingsModel : s.sceneModel, apiKey: runtimeKeys[task] || undefined, timeoutMs: s.timeoutMs };
+    if (!profile && serverProviderTasks[task]) return undefined;
     if (provider === 'disabled') return null;
-    if (!profile && !serverProviderTasks[task]) return null;
+    if (!profile) return null;
     const baseUrl = embedding ? s.embeddingsUrl : s.sceneUrl;
     const model = embedding ? s.embeddingsModel : s.sceneModel;
     const apiKey = runtimeKeys[task];
@@ -193,7 +195,7 @@ async function refreshProfiles() {
             select.value = selected;
             if (select.value !== selected) select.value = selected === '' && serverDefaultAvailable ? '' : 'disabled';
         }
-        select.addEventListener('change', () => {
+        select.onchange = () => {
             const value = select.value;
             settings()[key] = value;
             if (value === 'disabled') settings()[providerKey] = 'disabled';
@@ -202,6 +204,6 @@ async function refreshProfiles() {
                 if (profile) applyConnectionProfile(task, profile);
             }
             SillyTavern.getContext().saveSettingsDebounced();
-        });
+        };
     }
 }
