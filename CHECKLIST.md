@@ -376,7 +376,7 @@ Implementation branch: `milestone-2-hybrid-retrieval`.
 - [x] Persist scene state atomically with monotonic turn/version guards; ignore stale completions and preserve last valid state on failure.
 - [x] Add regression tests for lexical multi-token matching, explicit quoted phrases, conversation-window reuse, stable anchor identity across context-window changes, slot stability/TTL/invalidation/budget replacement, asynchronous scheduling/failure, and stale-job protection.
 - [x] Run combined Node.js 22 and 24 CI (run #64; both jobs passed, including the superseded-refresh race regression) and preserve archive integrity.
-- [ ] **Milestone 3 gate:** all Stage 6 and prior archive/retrieval tests pass on Node.js 22 and 24 after stress-audit fixes.
+- [x] **Milestone 3 gate:** all Stage 6 and prior archive/retrieval tests pass on Node.js 22 and 24 after stress-audit fixes.
 
 Implementation branch: `milestone-3-sticky-assembler-scene-tracker`.
 
@@ -385,16 +385,16 @@ Implementation branch: `milestone-3-sticky-assembler-scene-tracker`.
 
 ## 17. Milestone 3 Stress-Audit Hardening (PR #4 follow-up)
 
-- [ ] Carry the fused RRF score onto each context window so normal `retrieve()` results can compete for sticky slots.
-- [ ] Save completed scene analyses before coalescing the newest pending observation; never discard useful results solely because a later observation arrived.
-- [ ] Add an expiry cooldown so an expired candidate cannot be reinserted in the same turn.
-- [ ] Reject oversized candidates before any slot eviction; retain existing slots when the new candidate cannot fit.
-- [ ] Use OR token matching for ordinary unquoted multi-word questions while preserving explicitly quoted phrase semantics.
-- [ ] Merge overlapping candidate windows before slot assignment.
-- [ ] Refresh priority for retained slots without resetting their original TTL.
-- [ ] Catch database-read failures inside the scene refresh lifecycle and allow later refreshes to recover.
-- [ ] Supply deterministic sequence fallbacks for scene-state source ranges when messages omit sequence.
-- [ ] Support host rewind/branch turns without treating lower turn numbers as stale writes.
-- [ ] Add end-to-end `retrieve() → assembleStickySlots()` coverage and regression tests for each reproduced stress case.
-- [ ] Run the full suite on Node.js 22 and 24; user has only independently confirmed Node.js 22.24 so far.
-- [ ] **Stress-audit gate:** all blockers and reproduced secondary cases pass on both supported Node versions.
+- [x] Carry the fused RRF score onto each context window so normal `retrieve()` results can compete for sticky slots.
+- [x] Save completed scene analyses before coalescing the newest pending observation; never discard useful results solely because a later observation arrived.
+- [x] Add an expiry cooldown so an expired candidate cannot be reinserted in the same turn.
+- [x] Reject oversized candidates before any slot eviction; retain existing slots when the new candidate cannot fit.
+- [x] Use OR token matching for ordinary unquoted multi-word questions while preserving explicitly quoted phrase semantics.
+- [x] Merge overlapping candidate windows before slot assignment.
+- [x] Refresh priority for retained slots without resetting their original TTL.
+- [x] Catch database-read failures inside the scene refresh lifecycle and allow later refreshes to recover.
+- [x] Supply deterministic sequence fallbacks for scene-state source ranges when messages omit sequence.
+- [x] Support host rewind/branch turns without treating lower turn numbers as stale writes.
+- [x] Add end-to-end `retrieve() → assembleStickySlots()` coverage and regression tests for each reproduced stress case.
+- [x] Run the full suite on Node.js 22 and 24 (CI run #75; both jobs passed).
+- [x] **Stress-audit gate:** all blockers and reproduced secondary cases pass on both supported Node versions.
