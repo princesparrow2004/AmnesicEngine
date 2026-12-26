@@ -137,11 +137,12 @@ export function trimArchivedPromptInBatches(promptMessages, chat, archivedSequen
     }
     if (turns.length <= target + batch) return { messages: promptMessages, removed: 0, trimmed: false, turnCount: turns.length };
     const oldTurns = turns.slice(0, Math.max(0, turns.length - target));
-    const eligible = oldTurns.flatMap(turn => turn.sequences);
     const archived = new Set(archivedSequences.filter(Number.isSafeInteger));
-    // Never partially trim a turn: all of its source messages must be archived.
-    const completeArchived = new Set(oldTurns.filter(turn => turn.sequences.length && turn.sequences.every(sequence => archived.has(sequence))).flatMap(turn => turn.sequences));
-    if (!completeArchived.size) return { messages: promptMessages, removed: 0, trimmed: false, turnCount: turns.length };
+    // Fail open for the entire batch unless every source message in every old turn is archived.
+    if (!oldTurns.length || oldTurns.some(turn => !turn.sequences.length || !turn.sequences.every(sequence => archived.has(sequence)))) {
+        return { messages: promptMessages, removed: 0, trimmed: false, turnCount: turns.length };
+    }
+    const completeArchived = new Set(oldTurns.flatMap(turn => turn.sequences));
     const safe = trimArchivedPromptMessages(promptMessages, chat, [...completeArchived], chat.length - turns[Math.max(0, turns.length - target)].sequences[0]);
     return { ...safe, trimmed: safe.removed > 0, turnCount: turns.length, eligibleCount: eligible.length };
 }
