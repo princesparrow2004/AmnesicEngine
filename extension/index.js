@@ -15,6 +15,8 @@ let boundEvents = null;
 let lastResultKey = '';
 let lastResultPromise = null;
 
+function tr(value) { return SillyTavern.getContext().t(value); }
+
 function settings() {
     const ctx = SillyTavern.getContext();
     ctx.extensionSettings[MODULE] = { ...DEFAULTS, ...(ctx.extensionSettings[MODULE] ?? {}) };
@@ -47,7 +49,7 @@ function updateStatus(message, state = '') {
 function showModal(title, message) {
     const modal = root?.querySelector('.ae-modal');
     if (!modal) return;
-    modal.querySelector('.ae-modal-title').textContent = title;
+    modal.querySelector('.ae-modal-title').textContent = tr(title);
     modal.querySelector('.ae-modal-body').textContent = message;
     modal.hidden = false;
 }
@@ -86,8 +88,8 @@ async function getInjection(ctx) {
     lastResultKey = key;
     lastResultPromise = (async () => {
         const result = await requestEngine(s.serverUrl, '/v1/observe', body, s.timeoutMs);
-        if (!result.ok) { updateStatus(result.error, 'error'); return ''; }
-        updateStatus('Connected', 'ok');
+        if (!result.ok) { updateStatus(ctx.t(result.error), 'error'); return ''; }
+        updateStatus(tr('Connected'), 'ok');
         return formatStickySlots(result.data.assembly?.slots ?? []);
     })();
     return lastResultPromise;
@@ -112,8 +114,8 @@ async function onGenerateAfterData(generateData, dryRun) {
 
 async function importCurrentChat() {
     const ctx = SillyTavern.getContext(), messages = snapshot(ctx);
-    if (!messages.length) return showModal('Import Chat', 'No chat messages found.');
-    updateStatus('Importing chat…');
+    if (!messages.length) return showModal('Import Chat', tr('No chat messages found.'));
+    updateStatus(tr('Importing chat…'));
     const embeddings = providerConfig('embeddings');
     const result = await requestEngine(settings().serverUrl, '/v1/import', {
         conversationId: currentConversation(ctx), messages,
@@ -121,14 +123,15 @@ async function importCurrentChat() {
     }, settings().timeoutMs);
     if (!result.ok) { updateStatus(result.error, 'error'); return showModal('Import Failed', result.error); }
     const data = result.data;
-    updateStatus('Chat imported', 'ok');
-    showModal('Import Complete', 'Imported: ' + data.imported + '\nSkipped: ' + data.skipped + '\nEmbeddings: ' + (data.embeddings?.embedded ?? 0) + '\nPending embeddings: ' + (data.embeddings?.remaining ?? 0));
+    updateStatus(tr('Chat imported'), 'ok');
+    const summary = tr('Imported') + ': ' + data.imported + '\n' + tr('Skipped') + ': ' + data.skipped + '\n' + tr('Embeddings') + ': ' + (data.embeddings?.embedded ?? 0) + '\n' + tr('Pending embeddings') + ': ' + (data.embeddings?.remaining ?? 0);
+    showModal('Import Complete', summary);
 }
 async function testServer(showResult = true) {
     try {
         await requestJson('/health');
-        updateStatus('Connected', 'ok');
-        if (showResult) showModal('Engine', 'Service ready.');
+        updateStatus(tr('Connected'), 'ok');
+        if (showResult) showModal('Engine', tr('Service ready.'));
     } catch (error) {
         updateStatus(error.message, 'error');
         if (showResult) showModal('Connection Failed', error.message);
@@ -141,7 +144,7 @@ async function refreshProfiles() {
             const select = root.querySelector('#' + id);
             const key = id === 'ae-embedding-profile' ? 'embeddingsProfile' : 'sceneProfile';
             const selected = settings()[key] ?? select.value;
-            select.replaceChildren(new Option('Server default', ''));
+            select.replaceChildren(new Option(tr('Server default'), ''));
             for (const profile of data.profiles ?? []) select.add(new Option(profile.name + ' · ' + profile.provider, profile.name));
             select.value = selected;
         }
@@ -149,7 +152,7 @@ async function refreshProfiles() {
 }
 async function testProvider(task) {
     const config = providerConfig(task);
-    if (!config) return showModal('Provider', 'Select a profile or enter a model.');
+    if (!config) return showModal('Provider', tr('Select a profile or enter a model.'));
     const result = await requestEngine(settings().serverUrl, '/v1/providers/test', { task, provider: config }, settings().timeoutMs);
     showModal(result.ok ? 'Provider Ready' : 'Provider Failed', result.ok ? JSON.stringify(result.data, null, 2) : result.error);
 }
@@ -191,23 +194,23 @@ async function onActivate() {
     root.querySelector('#ae-test-scene').addEventListener('click', () => void testProvider('sceneAnalysis'));
     root.querySelector('#ae-refresh-models').addEventListener('click', async () => {
         const config = providerConfig('embeddings', true);
-        if (!config) return showModal('Models', 'Select a provider profile or enter a model endpoint.');
+        if (!config) return showModal('Models', tr('Select a provider profile or enter a model endpoint.'));
         const result = await requestEngine(settings().serverUrl, '/v1/providers/models', { task: 'embeddings', provider: config }, settings().timeoutMs);
         showModal('Available Models', result.ok ? (result.data.models ?? []).join('\n') : result.error);
     });
     root.querySelector('#ae-clear-keys').addEventListener('click', () => {
         runtimeKeys.embeddings = ''; runtimeKeys.sceneAnalysis = '';
         root.querySelector('#ae-embedding-key').value = ''; root.querySelector('#ae-scene-key').value = '';
-        showModal('API Keys', 'Direct API keys cleared.');
+        showModal('API Keys', tr('Direct API keys cleared.'));
     });
     root.querySelector('.ae-modal-close').addEventListener('click', hideModal);
     root.querySelector('.ae-modal').addEventListener('click', event => { if (event.target.classList.contains('ae-modal')) hideModal(); });
-    await refreshProfiles();
+    void refreshProfiles();
     const { eventSource, eventTypes } = ctx;
     boundEvents = { eventSource, eventTypes };
     eventSource.on(eventTypes.CHAT_COMPLETION_PROMPT_READY, onChatPromptReady);
     eventSource.on(eventTypes.GENERATE_AFTER_DATA, onGenerateAfterData);
-    await testServer(false);
+    void testServer(false);
 }
 function onClean() {
     const ctx = SillyTavern.getContext();
