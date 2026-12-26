@@ -90,7 +90,7 @@ async function embedMissing(db, adapters, override, conversationId = null, batch
     return { embedded: rows.length, remaining, configured: true, provider: provider.provider, model: provider.model };
 }
 
-async function semanticContext(db, adapters, query, override, filters) {
+async function semanticContext(db, adapters, query, override, filters, semanticIndexes) {
     if (!query) return { queryVector: null, semanticIndex: null, embeddingError: null };
     let provider;
     try { provider = adapters.resolve('embeddings', override); }
@@ -234,7 +234,7 @@ export function createAmnesicServer({
                 }
                 const query = typeof body.query === 'string' ? body.query.trim() : '';
                 const filters = { ...(body.filters ?? {}), conversationId };
-                const semantic = await semanticContext(database, adapters, query, body.providers?.embeddings, filters);
+                const semantic = await semanticContext(database, adapters, query, body.providers?.embeddings, filters, semanticIndexes);
                 const result = query ? await retrieve(database, {
                     query, queryVector: semantic.queryVector, semanticIndex: semantic.semanticIndex,
                     filters, limit: body.limit ?? 20, windowSize: body.windowSize ?? 5

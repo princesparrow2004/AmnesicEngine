@@ -212,3 +212,26 @@ test('stored embeddings remain derived data and can rebuild the semantic search 
     assert.equal(hits[0].messageId, 'v1');
     assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 1);
 });
+
+test('HTTP retrieval uses optional persisted semantic embeddings when configured', async t => {
+    const { base } = await runningServer(t, {
+        fetchImpl: async (url, options) => {
+            assert.equal(url, 'http://provider.test/v1/embeddings');
+            const input = JSON.parse(options.body).input;
+            return new Response(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: [1, 0] })) }), { status: 200 });
+        }
+    });
+    const provider = { provider: 'openai-compatible', baseUrl: 'http://provider.test/v1', model: 'embed-model', apiKey: 'private-token', retries: 0 };
+    const imported = await fetch(base + '/v1/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: 'semantic-chat', messages: [{ message_id: 's1', sequence: 1, speaker: 'Mira', content: 'A semantic source passage.' }], providers: { embeddings: provider } })
+    });
+    assert.equal(imported.status, 200);
+    const retrieved = await fetch(base + '/v1/retrieve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: 'semantic-chat', query: 'related passage', generationTurn: 2, providers: { embeddings: provider } })
+    });
+    assert.equal(retrieved.status, 200);
+    const data = await retrieved.json();
+    assert.ok(data.retrieval.rankedHits.length > 0);
+});
