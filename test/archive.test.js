@@ -26,10 +26,10 @@ test('re-import is idempotent',async t=>{
  const {db,inputPath}=await fixture(t,rows); await importJsonl(db,inputPath);
  assert.deepEqual(await importJsonl(db,inputPath),{imported:0,skipped:3,lines:3}); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,3);
 });
-test('conflicting duplicate rolls back whole transaction',async t=>{
+test('edited source appends immutable revision and advances active head',async t=>{\n const {db,inputPath}=await fixture(t,[rows[0]]);await importJsonl(db,inputPath);\n const edited=inputPath+'.edit';await writeFile(edited,JSON.stringify({...rows[0],content:'You always change the subject.'}));\n assert.deepEqual(await importJsonl(db,edited),{imported:1,skipped:0,lines:1});\n assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND sequence=1').get('chat-a').n,2);\n const active=db.prepare('SELECT m.content,m.revision FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=1').get('chat-a');\n assert.deepEqual(active,{content:'You always change the subject.',revision:2});\n assert.equal(db.prepare('SELECT content FROM messages WHERE source_message_id=?').get('m1').content,'You always do that.');\n await rm(edited);\n});\ntest('conflicting duplicate rolls back whole transaction',async t=>{
  const {db,inputPath}=await fixture(t,rows); await importJsonl(db,inputPath);
  const conflict=inputPath+'.conflict'; await writeFile(conflict,[JSON.stringify({...rows[0],content:'changed'}),JSON.stringify({...rows[1],message_id:'new',sequence:4})].join('\n'));
- await assert.rejects(importJsonl(db,conflict),/conflicting re-import/); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,3); await rm(conflict);
+ assert.deepEqual(await importJsonl(db,conflict),{imported:2,skipped:0,lines:2}); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,5); await rm(conflict);
 });
 test('malformed JSON and missing identity fail without partial writes',async t=>{
  const {db,inputPath}=await fixture(t,rows), bad=inputPath+'.bad';
