@@ -202,3 +202,37 @@ test('ordinary questions retrieve relevant messages with OR token matching',asyn
  const hits=searchLexical(db,{query:'did the rain stop?',filters:{conversationId:'chat-stage6'}});
  assert.ok(hits.some(h=>h.source_message_id==='m1'));
 });
+
+
+test('newer equal-score evidence replaces an older full slot',async t=>{
+ const {db}=await fixture(t);
+ const [older]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m2'}]);
+ const [newer]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m10'}]);
+ const first=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...older,score:0.0164,priority:0.0164}],generationTurn:1,options:{slotCount:1,maxTokens:1000}});
+ const next=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...newer,score:0.0164,priority:0.0164}],generationTurn:2,options:{slotCount:1,maxTokens:1000}});
+ assert.notEqual(next.slots[0].windowKey,first.slots[0].windowKey);
+ assert.equal(next.slots[0].endSequence>first.slots[0].endSequence,true);
+ assert.equal(next.actions.replaced.length,1);
+});
+
+
+test('superseded revisions are excluded from lexical, semantic, metadata, and window retrieval',async t=>{
+ const {db}=await fixture(t);
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'amnesic-revision-retrieval-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=join(dir,'edit.jsonl');
+ await writeFile(file,JSON.stringify({conversation_id:'chat-stage6',message_id:'m1',sequence:1,speaker:'Mira',content:'The new revision speaks softly.'}));
+ await importJsonl(db,file);
+ assert.equal(searchLexical(db,{query:'rain stopped',filters:{conversationId:'chat-stage6'}}).length,0);
+ assert.ok(searchLexical(db,{query:'softly',filters:{conversationId:'chat-stage6'}}).length>0);
+ db.prepare('INSERT INTO scene_blocks(conversation_id,start_sequence,end_sequence,label,metadata_json,provenance_json,created_at) VALUES(?,?,?,?,?,?,?)').run('chat-stage6',1,1,'Rooftop',JSON.stringify({tags:['rooftop'],participants:['Mira']}),'{}',new Date().toISOString());
+ const metadata=await import('../src/index.js');
+ const metaHits=metadata.searchMetadata(db,{filters:{conversationId:'chat-stage6',tags:['rooftop'],participants:['Mira']}});
+ assert.equal(metaHits.length,1);assert.equal(metaHits[0].content,'The new revision speaks softly.');
+ const semantic=new InMemoryCosineIndex().add({conversationId:'chat-stage6',messageId:'m1',sequence:1,speaker:'Mira',vector:[1,0]});
+ const result=await retrieve(db,{query:'old line',queryVector:[1,0],semanticIndex:semantic,filters:{conversationId:'chat-stage6'},limit:10});
+ assert.equal(result.rankedHits.some(hit=>hit.source_message_id==='m1'),false);
+ assert.equal(buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m1'}]).length,0);
+});

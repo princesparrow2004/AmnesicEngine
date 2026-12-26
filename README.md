@@ -2,71 +2,123 @@
 
 Evidence-first retrieval for long-form conversations. Original dialogue is the source of truth; derived indexes are rebuildable.
 
-## Current implementation: Milestones 1, 2, and 3
-- Node.js built-in `node:sqlite`; no ORM or native addon.
-- SQLite relational archive and FTS5 full-text index.
-- Transactional, idempotent JSONL importer with conflicting-source detection.
-- Rebuildable FTS index.
-- Foundational `scene_blocks` and `scene_states` tables for later milestones.
+## Runtime
 
-## Requirements
-Node.js 22.13.0 or newer and a Node.js distribution whose bundled SQLite includes FTS5. There are no third-party runtime dependencies.
+- Node.js 22.13 or newer with built-in `node:sqlite` and FTS5.
+- Zero third-party runtime dependencies; HTTP uses `node:http`.
+- Default database: `./data/amnesic-engine.sqlite`.
+- Default bind: `127.0.0.1:4317`. Remote binding requires `AMNESIC_ALLOW_REMOTE=1`; set `AMNESIC_BEARER_TOKEN` to require authentication. Without a token, startup prints a prominent LAN-exposure warning.
 
-## JSONL format
-One message per line; required fields:
-```json
-{"conversation_id":"chat-1","message_id":"msg-1","sequence":1,"speaker":"Mira","content":"You always do that.","timestamp":"2026-01-01T00:00:00Z","metadata":{"channel":"dialogue"}}
+Start the service:
+
+```sh
+npm start
 ```
-Aliases: `conversationId` / `chat_id`; `messageId` / `id`; `turn_index` / `order`; `role` / `name`; `text`.
 
-Stable conversation and message IDs plus a sequence are mandatory. Identity is never guessed from message text. Identical re-imports are skipped; a conflicting re-import aborts the entire transaction rather than overwriting history. Malformed records also abort without partial writes.
+The service creates the database and applies schema migrations automatically.
 
-## Library usage
+## Optional provider configuration
+
+The engine works without providers. Lexical retrieval, archive import, sticky assembly, and local scene heuristics remain available with no external API.
+
+Configure named server-side profiles through `AMNESIC_PROVIDER_CONFIG`. Keep this value and all API keys out of source control:
+
+```sh
+export AMNESIC_PROVIDER_CONFIG='{
+  "profiles": {
+    "embeddings": {
+      "provider": "openai-compatible",
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "text-embedding-3-small",
+      "apiKey": "YOUR_API_KEY"
+    },
+    "scene": {
+      "provider": "ollama",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "qwen2.5:7b"
+    }
+  },
+  "tasks": {
+    "embeddings": "embeddings",
+    "sceneAnalysis": "scene"
+  }
+}'
+npm start
+```
+
+Supported adapters:
+- OpenAI-compatible `POST /embeddings` and `POST /chat/completions`.
+- Ollama's OpenAI-compatible `/v1` endpoints; model discovery uses `/api/tags`.
+- Gemini REST batch embeddings and `generateContent`.
+
+A profile is a named server-side provider configuration. Direct provider settings may be sent per request for local testing or extension use; direct API keys are not written to extension settings, chat metadata, archive records, or request logs. Provider timeouts are bounded and transient failures use a small retry budget. Embeddings are stored separately in the derived `message_embeddings` table, keyed by provider and model.
+
+## Immutable message revisions
+
+Schema version 6 adds an active-revision head for each `(conversation_id, sequence)`. Imported dialogue rows are never edited or deleted: when a swipe or edit changes a turn, the importer appends a new row with an incremented revision and advances the separate `message_revision_heads` pointer in the same transaction. Previous source text remains in the archive for audit and export.
+
+Lexical FTS, semantic retrieval, metadata retrieval, context-window expansion, and sticky-slot rehydration resolve through the active head. Superseded text is preserved but is not eligible for memory retrieval or prompt injection. Existing schema-v5 archives are migrated transactionally; source row IDs, FTS rowids, and persisted embeddings are retained.
+
+## HTTP API
+
+All routes return JSON. The default server accepts loopback clients; browser CORS is restricted to loopback origins unless an exact origin is added to `AMNESIC_CORS_ORIGINS` (comma-separated exact origins). For Android/LAN browser access, add the SillyTavern page origin, e.g. `http://192.168.1.20:8000`, and bind to the LAN interface with `AMNESIC_HOST=0.0.0.0 AMNESIC_ALLOW_REMOTE=1`. Set `AMNESIC_BEARER_TOKEN` and configure the extension/client to send `Authorization: Bearer <token>` before exposing the service beyond loopback. Never expose an unauthenticated engine to an untrusted network.
+
+| Route | Method | Purpose |
+|---|---|---|
+| `/health` | GET | Service and configured-profile status |
+| `/v1/import` | POST | Import JSONL text or a messages array |
+| `/v1/retrieve` | POST | Hybrid retrieval and sticky-slot assembly |
+| `/v1/assemble` | POST | Assemble slots from archived message IDs |
+| `/v1/observe` | POST | Import recent messages, update scene state asynchronously, retrieve and assemble |
+| `/v1/state` | GET/POST | Read cached state or submit an observation |
+| `/v1/providers` | GET | List redacted provider profile names |
+| `/v1/providers/test` | POST | Test an embedding or scene-analysis provider |
+| `/v1/providers/models` | POST | List provider models |
+
+Example:
+
+```sh
+curl -X POST http://127.0.0.1:4317/v1/import \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonl":"{\\"conversation_id\\":\\"chat-1\\",\\"message_id\\":\\"m1\\",\\"sequence\\":1,\\"speaker\\":\\"Mira\\",\\"content\\":\\"You always do that.\\"}"}'
+```
+
+For `/v1/import`, send either `{"jsonl":"..."}` or `{"conversationId":"chat-1","messages":[{"message_id":"m1","sequence":1,"speaker":"Mira","content":"..."}]}`. Message IDs and sequence values should remain stable across calls. Re-importing unchanged content is idempotent; changed content at an existing turn appends an immutable revision and advances that turn's active head.
+
+## SillyTavern extension
+
+The thin client is in `extension/`:
+- `manifest.json`, `index.js`, `settings.html`, `style.css`, and transport helpers in `client.js`.
+- Copy the folder to `data/<user>/extensions/third-party/AmnesicEngine` in SillyTavern, then reload extensions.
+- Start the local service separately with `npm start`.
+- Use **Import Chat** once to archive the current conversation. The generation hooks then send a small recent-message window to `/v1/observe`.
+- Chat Completion uses `CHAT_COMPLETION_PROMPT_READY`; Text Completion uses `GENERATE_AFTER_DATA`. Retrieved excerpts are inserted at the configured In-Chat depth (default 3) immediately before the matching recent message anchor. If the anchor is unavailable, injection is skipped.
+- If the service is offline or times out, the extension skips retrieval and normal generation continues.
+
+The extension stores only non-secret connection fields in SillyTavern extension settings. Direct API keys stay in page memory until reload. Server-side profiles should be preferred for persistent provider configuration.
+
+## Archive and retrieval library
+
+The core public API is exported from `src/index.js`:
+
 ```js
-import {openDatabase,importJsonl,rebuildIndexes} from './src/index.js';
-const {db,capabilities}=openDatabase('./data/archive.sqlite');
+import { openDatabase, importJsonl, retrieve, assembleStickySlots } from './src/index.js';
+
+const { db } = openDatabase('./data/amnesic-engine.sqlite');
 try {
- console.log(capabilities);
- console.log(await importJsonl(db,'./exports/conversation.jsonl'));
- console.log(rebuildIndexes(db));
-} finally { db.close(); }
+    await importJsonl(db, './exports/conversation.jsonl');
+    const result = await retrieve(db, { query: 'the promise she made', filters: { conversationId: 'chat-1' } });
+    const assembled = assembleStickySlots(db, {
+        conversationId: 'chat-1',
+        candidates: result.windows,
+        generationTurn: 12
+    });
+    console.log(assembled.slots);
+} finally {
+    db.close();
+}
 ```
 
-Run tests with `npm test`. Tests use Node's built-in runner.
+Original messages are immutable. FTS5 and embeddings are derived indexes; the archive remains the source of truth. The semantic index is optional and provider/model-specific. A provider outage degrades retrieval to lexical and metadata search.
 
-## Milestone 2 retrieval API
-
-The retrieval pipeline is exported from `src/index.js`:
-
-```js
-import {openDatabase, retrieve, InMemoryCosineIndex} from './src/index.js';
-const {db}=openDatabase('./data/archive.sqlite');
-const vectors=new InMemoryCosineIndex();
-// Vectors are supplied by an optional embedding adapter; the engine does not call an LLM.
-vectors.add({conversationId:'chat-1',messageId:'msg-42',sequence:42,speaker:'Mira',participants:['Jon'],vector:[0.2,0.8]});
-const result=await retrieve(db,{
-  query:'the promise she made',
-  queryVector:[0.2,0.8],
-  semanticIndex:vectors,
-  filters:{conversationId:'chat-1',speakers:['Mira'],tags:['argument']},
-  limit:12,
-  windowSize:5
-});
-console.log(result.rankedHits, result.windows);
-db.close();
-```
-
-Any semantic adapter can replace `InMemoryCosineIndex` by implementing an async `search({queryVector, conversationId, participants, limit})` method and returning ranked records with `conversationId`, `messageId`, `sequence`, `score`, and `rank`. No embedding provider is bundled or required. The included cosine index is a portable in-memory reference backend, not a persistent vector database.
-
-Layer A combines FTS5/BM25 and scene-block metadata candidates. Speaker, participant, conversation, timestamp, and sequence constraints are applied before fusion. Layer A and the optional semantic Layer B are fused with deterministic RRF. Metadata filters constrain lexical and semantic candidates as well as metadata candidates.
-
-Each hit is expanded into a contiguous five-message window by default. Overlapping and adjacent windows merge; exact message text and stable source IDs are retained. An optional `expandIf({side, boundary, window, anchor})` callback lets a host-specific boundary detector expand an exchange before final merging.
-
-## Milestone 3: sticky assembly and scene state
-
-`assembleStickySlots(db, {conversationId, candidates, generationTurn, sceneKey, hardShift, options})` keeps retrieved windows in deterministic slots. The default TTL is four generation turns (configurable to the agreed 3–5 range); retrieving the same window updates its relevance marker but never extends its original expiry. Slot state stores stable message references and lightweight window metadata, not a second copy of dialogue. Returned excerpts are rehydrated from the immutable archive. Slot count, estimated token budget, and replacement priorities are configurable.
-
-`createSceneStateTracker({db, analyzeState, refreshEveryTurns})` exposes a non-blocking `observe()` hot path, cached state, local signals from the last three messages, and an optional asynchronous analysis callback. The default refresh interval is seven turns; major scene-shift patterns can schedule an earlier refresh. Failed analysis leaves the last valid state available. Writes are transactional and monotonic by source turn, so stale completions cannot overwrite newer state.
-
-## Scope boundary
-HTTP endpoints and the thin SillyTavern extension remain later milestones. The semantic cosine index included here is an in-memory reference backend, not persistent vector storage. Prompt placement and host-specific In-Chat depth semantics must be validated in the integration milestone.
+Run the full regression suite with `npm test`. CI covers Node.js 22 and 24.

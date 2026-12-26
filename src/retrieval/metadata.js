@@ -16,7 +16,7 @@ export function searchMetadata(db,{filters={},limit}={}) {
   const participantValues=flatten(meta.participants??meta.characters??[]);
   const participantHits=f.participants.filter(p=>participantValues.includes(p.toLocaleLowerCase()));
   if(f.tags.length&&!tagHits.length)continue; if(f.participants.length&&!participantHits.length)continue;
-  const rows=db.prepare('SELECT m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json FROM messages m WHERE m.conversation_id=? AND m.sequence BETWEEN ? AND ? ORDER BY m.sequence').all(b.conversation_id,b.start_sequence,b.end_sequence);
+  const rows=db.prepare('SELECT m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.sequence BETWEEN ? AND ? ORDER BY m.sequence').all(b.conversation_id,b.start_sequence,b.end_sequence);
   for(const r of rows){if(!messagePassesFilters(r,f))continue;matches.push({...r,metadata:JSON.parse(r.metadata_json),sceneBlock:{id:b.id,label:b.label,startSequence:b.start_sequence,endSequence:b.end_sequence,metadata:meta,provenance:JSON.parse(b.provenance_json)},metadataHits:tagHits.length+participantHits.length});}
  }
  matches.sort((a,b)=>b.metadataHits-a.metadataHits||a.conversation_id.localeCompare(b.conversation_id)||a.sequence-b.sequence);

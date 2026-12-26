@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 6;
 const BASE_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -27,13 +27,62 @@ const MIGRATIONS=[
  CREATE INDEX IF NOT EXISTS idx_assembly_slots_expiry ON assembly_slots(conversation_id,expires_at_turn);`);}},
  {version:4,apply(db){db.exec(`
  CREATE TABLE IF NOT EXISTS assembly_cooldowns(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,window_key TEXT NOT NULL,cooldown_until_turn INTEGER NOT NULL,PRIMARY KEY(conversation_id,window_key));
- CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}}
-];
+ CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}},
+ {version:5,apply(db){db.exec(`
+ CREATE TABLE IF NOT EXISTS message_embeddings(conversation_id TEXT NOT NULL,source_message_id TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,dimensions INTEGER NOT NULL CHECK(dimensions>0),vector_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(conversation_id,source_message_id,provider,model),FOREIGN KEY(conversation_id,source_message_id) REFERENCES messages(conversation_id,source_message_id) ON DELETE RESTRICT);
+ CREATE INDEX IF NOT EXISTS idx_message_embeddings_provider ON message_embeddings(provider,model,conversation_id);`);}},
+ {version:6,apply(db){db.exec(`
+ DROP TRIGGER IF EXISTS messages_reject_replacement;
+ DROP TRIGGER IF EXISTS messages_immutable_update;
+ DROP TRIGGER IF EXISTS messages_immutable_delete;
+ DROP TRIGGER IF EXISTS messages_ai;
+ DROP TRIGGER IF EXISTS messages_ad;
+ DROP INDEX IF EXISTS idx_messages_conversation_sequence;
+ DROP INDEX IF EXISTS idx_messages_speaker;
+ DROP INDEX IF EXISTS idx_messages_timestamp;
+ CREATE TABLE messages_revision_migration(
+  id INTEGER PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  source_message_id TEXT NOT NULL,
+  logical_message_id TEXT NOT NULL,
+  sequence INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1),
+  speaker TEXT NOT NULL,content TEXT NOT NULL,timestamp TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',content_sha256 TEXT NOT NULL,imported_at TEXT NOT NULL,
+  UNIQUE(conversation_id,source_message_id),
+  UNIQUE(conversation_id,sequence,revision)
+ );
+ INSERT INTO messages_revision_migration(id,conversation_id,source_message_id,logical_message_id,sequence,revision,speaker,content,timestamp,metadata_json,content_sha256,imported_at)
+ SELECT id,conversation_id,source_message_id,source_message_id,sequence,1,speaker,content,timestamp,metadata_json,content_sha256,imported_at FROM messages;
+ DROP TABLE messages;
+ ALTER TABLE messages_revision_migration RENAME TO messages;
+ CREATE INDEX idx_messages_conversation_sequence ON messages(conversation_id,sequence,revision);
+ CREATE INDEX idx_messages_speaker ON messages(conversation_id,speaker,sequence,revision);
+ CREATE INDEX idx_messages_timestamp ON messages(conversation_id,timestamp);
+ CREATE TABLE message_revision_heads(
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  sequence INTEGER NOT NULL,
+  message_id INTEGER NOT NULL UNIQUE REFERENCES messages(id) ON DELETE RESTRICT,
+  revision INTEGER NOT NULL CHECK(revision>=1),
+  PRIMARY KEY(conversation_id,sequence)
+ );
+ INSERT INTO message_revision_heads(conversation_id,sequence,message_id,revision)
+ SELECT conversation_id,sequence,id,revision FROM messages;
+ CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN INSERT INTO messages_fts(rowid,content,speaker) VALUES(new.id,new.content,new.speaker); END;
+ CREATE TRIGGER messages_ad AFTER DELETE ON messages BEGIN INSERT INTO messages_fts(messages_fts,rowid,content,speaker) VALUES('delete',old.id,old.content,old.speaker); END;
+ CREATE TRIGGER messages_immutable_update BEFORE UPDATE ON messages BEGIN SELECT RAISE(ABORT,'archived messages are immutable'); END;
+ CREATE TRIGGER messages_immutable_delete BEFORE DELETE ON messages BEGIN SELECT RAISE(ABORT,'archived messages are immutable'); END;
+ CREATE TRIGGER messages_reject_replacement BEFORE INSERT ON messages
+ WHEN EXISTS(SELECT 1 FROM messages WHERE conversation_id=NEW.conversation_id AND source_message_id=NEW.source_message_id)
+ BEGIN SELECT RAISE(ABORT,'archived message identity already exists'); END;
+`);}},
+]; 
 export function initializeSchema(db){
  db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;');
  const existing=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get();
  if(!existing){try{db.exec("CREATE VIRTUAL TABLE temp.__amnesic_fts_probe USING fts5(value); DROP TABLE temp.__amnesic_fts_probe;");}catch(error){const version=db.prepare('SELECT sqlite_version() AS version').get().version;throw new Error('SQLite '+version+' lacks required FTS5 support. Use a Node.js build with FTS5 enabled.',{cause:error});}}
  db.exec('BEGIN IMMEDIATE');
+ db.exec('PRAGMA defer_foreign_keys=ON;')
  try{
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);');
   const current=db.prepare('SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations').get().version;
