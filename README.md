@@ -53,6 +53,12 @@ Supported adapters:
 
 A profile is a named server-side provider configuration. Direct provider settings may be sent per request for local testing or extension use; direct API keys are not written to extension settings, chat metadata, archive records, or request logs. Provider timeouts are bounded and transient failures use a small retry budget. Embeddings are stored separately in the derived `message_embeddings` table, keyed by provider and model.
 
+## Immutable message revisions
+
+Schema version 6 adds an active-revision head for each `(conversation_id, sequence)`. Imported dialogue rows are never edited or deleted: when a swipe or edit changes a turn, the importer appends a new row with an incremented revision and advances the separate `message_revision_heads` pointer in the same transaction. Previous source text remains in the archive for audit and export.
+
+Lexical FTS, semantic retrieval, metadata retrieval, context-window expansion, and sticky-slot rehydration resolve through the active head. Superseded text is preserved but is not eligible for memory retrieval or prompt injection. Existing schema-v5 archives are migrated transactionally; source row IDs, FTS rowids, and persisted embeddings are retained.
+
 ## HTTP API
 
 All routes return JSON. The default server accepts loopback clients; browser CORS is restricted to loopback origins unless an exact origin is added to `AMNESIC_CORS_ORIGINS` (comma-separated exact origins). For Android/LAN browser access, add the SillyTavern page origin, e.g. `http://192.168.1.20:8000`, and bind to the LAN interface with `AMNESIC_HOST=0.0.0.0 AMNESIC_ALLOW_REMOTE=1`. Set `AMNESIC_BEARER_TOKEN` and configure the extension/client to send `Authorization: Bearer <token>` before exposing the service beyond loopback. Never expose an unauthenticated engine to an untrusted network.
@@ -77,7 +83,7 @@ curl -X POST http://127.0.0.1:4317/v1/import \
   -d '{"jsonl":"{\\"conversation_id\\":\\"chat-1\\",\\"message_id\\":\\"m1\\",\\"sequence\\":1,\\"speaker\\":\\"Mira\\",\\"content\\":\\"You always do that.\\"}"}'
 ```
 
-For `/v1/import`, send either `{"jsonl":"..."}` or `{"conversationId":"chat-1","messages":[{"message_id":"m1","sequence":1,"speaker":"Mira","content":"..."}]}`. Message IDs and sequence values must remain stable across calls. Conflicting re-imports are rejected to protect the immutable archive.
+For `/v1/import`, send either `{"jsonl":"..."}` or `{"conversationId":"chat-1","messages":[{"message_id":"m1","sequence":1,"speaker":"Mira","content":"..."}]}`. Message IDs and sequence values should remain stable across calls. Re-importing unchanged content is idempotent; changed content at an existing turn appends an immutable revision and advances that turn's active head.
 
 ## SillyTavern extension
 
