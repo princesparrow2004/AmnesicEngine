@@ -214,3 +214,25 @@ test('newer equal-score evidence replaces an older full slot',async t=>{
  assert.equal(next.slots[0].endSequence>first.slots[0].endSequence,true);
  assert.equal(next.actions.replaced.length,1);
 });
+
+
+test('superseded revisions are excluded from lexical, semantic, metadata, and window retrieval',async t=>{
+ const {db}=await fixture(t);
+ const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join}=await import('node:path');
+ const dir=await mkdtemp(join(tmpdir(),'amnesic-revision-retrieval-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=join(dir,'edit.jsonl');
+ await writeFile(file,JSON.stringify({conversation_id:'chat-stage6',message_id:'m1',sequence:1,speaker:'Mira',content:'The new revision speaks softly.'}));
+ await importJsonl(db,file);
+ assert.equal(searchLexical(db,{query:'rain stopped',filters:{conversationId:'chat-stage6'}}).length,0);
+ assert.ok(searchLexical(db,{query:'softly',filters:{conversationId:'chat-stage6'}}).length>0);
+ db.prepare('INSERT INTO scene_blocks(conversation_id,start_sequence,end_sequence,label,metadata_json,provenance_json,created_at) VALUES(?,?,?,?,?,?,?)').run('chat-stage6',1,1,'Rooftop',JSON.stringify({tags:['rooftop'],participants:['Mira']}),'{}',new Date().toISOString());
+ const metadata=await import('../src/index.js');
+ const metaHits=metadata.searchMetadata(db,{filters:{conversationId:'chat-stage6',tags:['rooftop'],participants:['Mira']}});
+ assert.equal(metaHits.length,1);assert.equal(metaHits[0].content,'The new revision speaks softly.');
+ const semantic=new InMemoryCosineIndex().add({conversationId:'chat-stage6',messageId:'m1',sequence:1,speaker:'Mira',vector:[1,0]});
+ const result=await retrieve(db,{query:'old line',queryVector:[1,0],semanticIndex:semantic,filters:{conversationId:'chat-stage6'},limit:10});
+ assert.equal(result.rankedHits.some(hit=>hit.source_message_id==='m1'),false);
+ assert.equal(buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m1'}]).length,0);
+});
