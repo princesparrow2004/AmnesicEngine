@@ -76,7 +76,7 @@ function retrievalBody(ctx) {
     const embeddings = providerConfig('embeddings'), sceneAnalysis = providerConfig('sceneAnalysis');
     return {
         conversationId: currentConversation(ctx), messages, query: String(latestUser?.mes ?? ''),
-        generationTurn: Math.max(0, (ctx.chat ?? []).length), windowSize: s.windowSize,
+        generationTurn: Math.max(0, (ctx.chat ?? []).filter(message => !message.is_user && !message.is_system).length), windowSize: s.windowSize,
         providers: { ...(embeddings ? { embeddings } : {}), ...(sceneAnalysis ? { sceneAnalysis } : {}) }
     };
 }

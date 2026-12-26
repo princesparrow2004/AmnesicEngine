@@ -142,7 +142,7 @@ export function createAmnesicServer({
         let provider;
         try { provider = adapters.resolve('embeddings', override); } catch (error) { logger.warn?.('[AmnesicEngine] Embedding configuration:', error.message); return; }
         if (!provider) return;
-        const key = providerIdentity(provider) + '\0' + provider.model;
+        const key = providerIdentity(provider) + '\0' + provider.model + '\0' + (conversationId ?? '*');
         if (embeddingJobs.has(key)) return;
         const task = (async () => {
             try {
@@ -202,7 +202,8 @@ export function createAmnesicServer({
             if (url.pathname === '/v1/import') {
                 const result = await importPayload(database, body);
                 let embeddings = { configured: false, embedded: 0, remaining: 0 };
-                try { embeddings = await embedMissing(database, adapters, body.providers?.embeddings); if (embeddings.embedded) { const resolved = adapters.resolve('embeddings', body.providers?.embeddings); if (resolved) semanticIndexes.delete(providerIdentity(resolved) + '\0' + resolved.model); } if (embeddings.remaining) scheduleEmbeddingBackfill(body.providers?.embeddings); }
+                const importConversationId = body.conversationId ?? body.messages?.[0]?.conversation_id ?? body.messages?.[0]?.conversationId ?? null;
+                try { embeddings = await embedMissing(database, adapters, body.providers?.embeddings, importConversationId); if (embeddings.embedded) { const resolved = adapters.resolve('embeddings', body.providers?.embeddings); if (resolved) semanticIndexes.delete(providerIdentity(resolved) + '\0' + resolved.model); } if (embeddings.remaining) scheduleEmbeddingBackfill(body.providers?.embeddings, importConversationId); }
                 catch (error) { embeddings = { configured: true, error: error.message }; }
                 return json(res, 200, { ...result, embeddings }, cors);
             }
@@ -225,7 +226,7 @@ export function createAmnesicServer({
                 if (url.pathname === '/v1/observe') {
                     if (Array.isArray(body.messages) && body.messages.length) {
                         await importPayload(database, { conversationId, messages: body.messages });
-                        scheduleEmbeddingBackfill(body.providers?.embeddings);
+                        scheduleEmbeddingBackfill(body.providers?.embeddings, conversationId);
                     }
                     const turn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
                     sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
