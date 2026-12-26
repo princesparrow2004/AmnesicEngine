@@ -231,7 +231,7 @@ test('schema migration creates a separate optional embedding index', async t => 
     t.after(() => rm(dir, { recursive: true, force: true }));
     const { db, capabilities } = openDatabase(join(dir, 'archive.sqlite'));
     t.after(() => db.close());
-    assert.equal(capabilities.schemaVersion, 6);
+    assert.equal(capabilities.schemaVersion, 7);
     assert.ok(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='message_embeddings'").get());
 });
 
