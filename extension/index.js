@@ -13,6 +13,7 @@ let serverProviderTasks = {};
 let connectionProfiles = [];
 let root = null;
 let modalElement = null;
+let stPopupHost = null;
 let boundEvents = null;
 
 function tr(value) {
@@ -328,6 +329,10 @@ async function onActivate() {
     target?.insertAdjacentHTML('beforeend', html);
     root = document.querySelector('#amnesic-engine-settings');
     if (!root) return;
+    // SillyTavern wraps extension settings in its own popup on mobile.
+    // Mark only the popup that actually contains this extension so global ST dialogs stay untouched.
+    stPopupHost = root.closest('.popup, dialog.popup, #dialogue_popup, [role="dialog"]');
+    stPopupHost?.classList.add('ae-st-popup-host');
     modalElement = root.querySelector('.ae-modal');
     if (modalElement) document.body.appendChild(modalElement);
     for (const [id, key, transform] of [
@@ -387,6 +392,8 @@ function onClean() {
     }
     modalElement?.remove();
     modalElement = null;
+    stPopupHost?.classList.remove('ae-st-popup-host');
+    stPopupHost = null;
     root?.remove();
     root = null;
     delete ctx.extensionSettings[MODULE];

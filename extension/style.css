@@ -95,3 +95,101 @@
 .ae-modal-card header{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid #1d3548;color:#38bdf8}
 .ae-modal-body{overflow:auto!important;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:14px;color:#dbe8f2;background:#070d15}
 .ae-scene-manual[hidden]{display:none!important}
+
+
+/* Phone-sized dialogs: keep the popup visibly floating in the viewport centre.
+   The dialog scrolls internally instead of growing to nearly the full screen. */
+.ae-modal {
+  position: fixed !important;
+  inset: 0 !important;
+  display: grid !important;
+  place-items: center !important;
+  padding:
+    max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left)) !important;
+  overflow: hidden !important;
+}
+.ae-modal-card {
+  width: min(560px, calc(100vw - 32px)) !important;
+  height: auto !important;
+  max-height: min(78dvh, 720px) !important;
+  max-height: min(78vh, 720px) !important;
+  max-height: min(78dvh, 720px) !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  justify-self: center !important;
+  align-self: center !important;
+}
+.ae-modal-card .ae-modal-body {
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+@media (max-width: 600px) {
+  .ae-modal {
+    padding:
+      max(20px, env(safe-area-inset-top))
+      16px
+      max(20px, env(safe-area-inset-bottom))
+      16px !important;
+  }
+  .ae-modal-card {
+    width: min(100%, 520px) !important;
+    max-height: 76dvh !important;
+    max-height: 76vh !important;
+    max-height: 76dvh !important;
+    border-radius: 14px !important;
+  }
+}
+
+
+/* SillyTavern's own popup wrapper around the extension settings.
+   JS adds this class only to the popup containing #amnesic-engine-settings. */
+.popup.ae-st-popup-host,
+dialog.popup.ae-st-popup-host,
+#dialogue_popup.ae-st-popup-host,
+[role="dialog"].ae-st-popup-host {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  margin: 0 !important;
+  width: min(560px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  height: auto !important;
+  max-height: 76dvh !important;
+  max-height: 76vh !important;
+  max-height: 76dvh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.popup.ae-st-popup-host .popup-body,
+dialog.popup.ae-st-popup-host .popup-body,
+#dialogue_popup.ae-st-popup-host .popup-body,
+.popup.ae-st-popup-host .popup-content,
+dialog.popup.ae-st-popup-host .popup-content,
+#dialogue_popup.ae-st-popup-host .popup-content,
+[role="dialog"].ae-st-popup-host .popup-body,
+[role="dialog"].ae-st-popup-host .popup-content {
+  max-height: 76dvh !important;
+  max-height: 76vh !important;
+  max-height: 76dvh !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+@media (max-width: 600px) {
+  .popup.ae-st-popup-host,
+  dialog.popup.ae-st-popup-host,
+  #dialogue_popup.ae-st-popup-host,
+  [role="dialog"].ae-st-popup-host {
+    width: calc(100vw - 32px) !important;
+    max-height: 76dvh !important;
+    max-height: 76vh !important;
+    max-height: 76dvh !important;
+  }
+}
