@@ -162,7 +162,7 @@ async function getInjection(ctx) {
 async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
     if (eventData?.dryRun || !Array.isArray(eventData?.chat)) return;
-    await trimPromptIfArchived(eventData.chat, ctx);\n    await trimPromptInBatchesIfArchived(eventData.chat, ctx);
+    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(eventData.chat, ctx);\n    else await trimPromptIfArchived(eventData.chat, ctx);
     const content = await getInjection(ctx);
     if (!content || !Array.isArray(eventData.chat)) return;
     insertMessageAtDepth(eventData.chat, content, settings().depth);
@@ -170,7 +170,7 @@ async function onChatPromptReady(eventData) {
 async function onGenerateAfterData(generateData, dryRun) {
     const ctx = SillyTavern.getContext();
     if (dryRun || !Array.isArray(generateData?.prompt)) return;
-    await trimPromptIfArchived(generateData.prompt, ctx);\n    await trimPromptInBatchesIfArchived(generateData.prompt, ctx);
+    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(generateData.prompt, ctx);\n    else await trimPromptIfArchived(generateData.prompt, ctx);
     const content = await getInjection(ctx);
     if (content && Array.isArray(generateData.prompt)) insertMessageAtDepth(generateData.prompt, content, settings().depth);
 }
