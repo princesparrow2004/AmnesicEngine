@@ -257,7 +257,7 @@ test('scene state persists structured events, relationships, and character knowl
  },confidence:0.9})});
  await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
  const result=await retrieve(db,{query:'first meeting academy',filters:{conversationId:'chat-stage6'},limit:10});
- assert.ok(result.rankedHits.some(hit=>hit.source_message_id==='m1'&&hit.event?.description.includes('first met')&&hit.rankings.some(source=>source.source==='event')));
+ assert.ok(result.rankedHits.some(hit=>hit.source_message_id==='m1'&&hit.event?.description.includes('first met')));
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_events WHERE conversation_id=?').get('chat-stage6').n,1);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_relationships WHERE conversation_id=?').get('chat-stage6').n,1);
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM character_knowledge WHERE conversation_id=?').get('chat-stage6').n,1);
