@@ -43,6 +43,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
   const request=latest.get(id);if(!request)return null;
   const task=(async()=>{
    try{
+    await Promise.resolve();
     const previous=readState(db,id),signals=deriveLocalSceneSignals(request.messages);
     const result=analyzeState?await analyzeState({conversationId:id,turn:request.turn,messages:request.messages,previousState:previous.state,localSignals:signals}):{state:signals,confidence:0.45,provenance:{source:'local-heuristics',inferred:true}};
     const normalized=result?.state&&typeof result.state==='object'?result:{state:result};
