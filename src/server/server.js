@@ -22,7 +22,7 @@ function allowedOrigin(origin, extra = []) {
     if (!origin) return null;
     try {
         const url = new URL(origin);
-        if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || extra.includes(origin)) return origin;
+        if (['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname) || extra.includes(origin)) return origin;
     } catch {}
     return null;
 }
@@ -135,6 +135,9 @@ export function createAmnesicServer({
     const opened = db ? null : openDatabase(databasePath);
     const database = db ?? opened.db;
     const adapters = createProviderAdapters({ config: providerConfig, fetchImpl });
+    const remoteEnabled = process.env.AMNESIC_ALLOW_REMOTE === '1';
+    const remoteToken = process.env.AMNESIC_BEARER_TOKEN ?? '';
+    if (remoteEnabled && !remoteToken) logger.warn?.('[AmnesicEngine] WARNING: remote binding is enabled without AMNESIC_BEARER_TOKEN. The service is exposed to the LAN without authentication.');
     const sceneOverrides = new Map();
     const semanticIndexes = new Map();
     const embeddingJobs = new Map();
@@ -173,11 +176,13 @@ export function createAmnesicServer({
     async function handle(req, res) {
         const origin = req.headers.origin;
         const allowed = allowedOrigin(origin, corsOrigins);
-        const cors = allowed ? { 'Access-Control-Allow-Origin': allowed, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' } : {};
+        const cors = allowed ? { 'Access-Control-Allow-Origin': allowed, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', Vary: 'Origin' } : {};
         if (origin && !allowed) return json(res, 403, { error: 'Origin is not allowed.' });
         if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
 
-        const hostHeader = String(req.headers.host ?? '').split(':')[0].replace(/^\[|\]$/g, '');
+        let hostHeader = '';
+        try { hostHeader = new URL('http://' + String(req.headers.host ?? '')).hostname.replace(/^\[|\]$/g, ''); } catch {}
+        if (remoteEnabled && remoteToken && req.headers.authorization !== 'Bearer ' + remoteToken) return json(res, 401, { error: 'A valid bearer token is required.' }, cors);
         if (!['127.0.0.1', 'localhost', '::1'].includes(hostHeader) && process.env.AMNESIC_ALLOW_REMOTE !== '1') {
             return json(res, 403, { error: 'Host header is not allowed.' }, cors);
         }
@@ -234,7 +239,11 @@ export function createAmnesicServer({
                     scene = tracker.observe({ conversationId, turn, messages: recent });
                 }
                 const query = typeof body.query === 'string' ? body.query.trim() : '';
-                const filters = { ...(body.filters ?? {}), conversationId };
+                const filters = { ...(body.filters ?? {}), conversationId, ...(Number.isSafeInteger(body.maxSequence) ? { maxSequence: body.maxSequence } : {}) };
+                if (Number.isSafeInteger(body.excludeRecentTurns) && body.excludeRecentTurns > 0 && !Number.isSafeInteger(body.maxSequence)) {
+                    const latest = database.prepare('SELECT MAX(sequence) AS sequence FROM messages WHERE conversation_id=?').get(conversationId)?.sequence;
+                    if (Number.isSafeInteger(latest)) filters.maxSequence = latest - body.excludeRecentTurns;
+                }
                 const semantic = await semanticContext(database, adapters, query, body.providers?.embeddings, filters, semanticIndexes);
                 const result = query ? await retrieve(database, {
                     query, queryVector: semantic.queryVector, semanticIndex: semantic.semanticIndex,
