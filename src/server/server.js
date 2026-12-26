@@ -200,7 +200,13 @@ export function createAmnesicServer({
                 return json(res, 200, { ...result, embeddings }, cors);
             }
 
-            if (url.pathname === '/v1/providers/models') {\n                const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';\n                try { return json(res, 200, await adapters.listModels(task, body.provider), cors); }\n                catch (error) { return json(res, 502, { error: error.message }, cors); }\n            }\n\n            if (url.pathname === '/v1/providers/test') {
+            if (url.pathname === '/v1/providers/models') {
+                const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';
+                try { return json(res, 200, await adapters.listModels(task, body.provider), cors); }
+                catch (error) { return json(res, 502, { error: error.message }, cors); }
+            }
+
+            if (url.pathname === '/v1/providers/test') {
                 const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';
                 try { return json(res, 200, await adapters.test(task, body.provider), cors); }
                 catch (error) { return json(res, 502, { connected: false, error: error.message }, cors); }
