@@ -5,10 +5,12 @@ const TEMPLATE = 'third-party/AmnesicEngine';
 const DEFAULTS = Object.freeze({
     enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 15000, importTimeoutMs: 120000, retrievalTimeoutMs: 15000, rawContextWindow: 40,
     depth: 3, windowSize: 5, embeddingsProfile: '', sceneProfile: '',
-    embeddingsProvider: 'openai-compatible', embeddingsUrl: '', embeddingsModel: '',
-    sceneProvider: 'openai-compatible', sceneUrl: '', sceneModel: ''
+    embeddingsProvider: 'disabled', embeddingsUrl: '', embeddingsModel: '',
+    sceneProvider: 'disabled', sceneUrl: '', sceneModel: ''
 });
 const runtimeKeys = { embeddings: '', sceneAnalysis: '' };
+let serverProviderTasks = {};
+let connectionProfiles = [];
 let root = null;
 let boundEvents = null;
 
@@ -29,8 +31,11 @@ function currentConversation(ctx) {
 function providerConfig(task, allowEmptyModel = false) {
     const s = settings(), embedding = task === 'embeddings';
     const profile = embedding ? s.embeddingsProfile : s.sceneProfile;
-    if (profile) return { profile };
+    if (profile?.startsWith('server:')) return { profile: profile.slice(7) };
     const provider = embedding ? s.embeddingsProvider : s.sceneProvider;
+    if (profile?.startsWith('st:')) return { provider, baseUrl: embedding ? s.embeddingsUrl || undefined : s.sceneUrl || undefined, model: embedding ? s.embeddingsModel : s.sceneModel, apiKey: runtimeKeys[task] || undefined, timeoutMs: s.timeoutMs };
+    if (!profile && serverProviderTasks[task]) return undefined;
+    if (provider === 'disabled' || !profile) return null;
     const baseUrl = embedding ? s.embeddingsUrl : s.sceneUrl;
     const model = embedding ? s.embeddingsModel : s.sceneModel;
     const apiKey = runtimeKeys[task];
@@ -132,18 +137,63 @@ async function testServer(showResult = true) {
         if (showResult) showModal('Connection Failed', error.message);
     }
 }
+function normalizeConnectionProfiles(raw) {
+    const entries = Array.isArray(raw) ? raw.map((profile, index) => [profile?.id ?? profile?.name ?? String(index), profile]) : Object.entries(raw ?? {});
+    return entries.filter(([, profile]) => profile && typeof profile === 'object').map(([id, profile]) => ({
+        id: String(profile.id ?? id), name: String(profile.name ?? profile.title ?? id),
+        api: String(profile.api ?? profile.provider ?? profile.type ?? ''),
+        baseUrl: String(profile.baseUrl ?? profile.base_url ?? profile.url ?? profile.server ?? ''),
+        model: String(profile.model ?? profile.model_name ?? '')
+    }));
+}
+function providerForConnectionApi(api) {
+    const value = String(api ?? '').toLowerCase();
+    if (value.includes('ollama')) return 'ollama';
+    if (value.includes('gemini') || value.includes('google') || value.includes('maker')) return 'gemini';
+    return 'openai-compatible';
+}
+function applyConnectionProfile(task, profile) {
+    const s = settings(), embedding = task === 'embeddings', prefix = embedding ? 'embeddings' : 'scene';
+    s[prefix + 'Profile'] = 'st:' + profile.id;
+    s[prefix + 'Provider'] = providerForConnectionApi(profile.api);
+    s[prefix + 'Url'] = profile.baseUrl;
+    s[prefix + 'Model'] = profile.model;
+    for (const [suffix, value] of [['provider', s[prefix + 'Provider']], ['url', profile.baseUrl], ['model', profile.model]]) {
+        const field = root.querySelector('#ae-' + (embedding ? 'embedding' : 'scene') + '-' + suffix);
+        if (field) field.value = value;
+    }
+    SillyTavern.getContext().saveSettingsDebounced();
+}
 async function refreshProfiles() {
-    try {
-        const data = await requestJson('/v1/providers');
-        for (const id of ['ae-embedding-profile', 'ae-scene-profile']) {
-            const select = root.querySelector('#' + id);
-            const key = id === 'ae-embedding-profile' ? 'embeddingsProfile' : 'sceneProfile';
-            const selected = settings()[key] ?? select.value;
-            select.replaceChildren(new Option(tr('Server default'), ''));
-            for (const profile of data.profiles ?? []) select.add(new Option(profile.name + ' · ' + profile.provider, profile.name));
+    const ctx = SillyTavern.getContext();
+    connectionProfiles = normalizeConnectionProfiles(ctx.extensionSettings?.connectionManager?.profiles);
+    let serverProfiles = [], tasks = {};
+    try { const data = await requestJson('/v1/providers'); serverProfiles = data.profiles ?? []; tasks = data.tasks ?? {}; } catch {}
+    serverProviderTasks = tasks;
+    for (const task of ['embeddings', 'sceneAnalysis']) {
+        const embedding = task === 'embeddings', select = root.querySelector('#' + (embedding ? 'ae-embedding-profile' : 'ae-scene-profile'));
+        const key = embedding ? 'embeddingsProfile' : 'sceneProfile', providerKey = embedding ? 'embeddingsProvider' : 'sceneProvider';
+        const selected = settings()[key] ?? '';
+        select.replaceChildren(new Option(tr('Disabled / None'), 'disabled'), new Option(tr('Server default'), ''));
+        for (const profile of serverProfiles) select.add(new Option('Server · ' + profile.name + ' · ' + profile.provider, 'server:' + profile.name));
+        for (const profile of connectionProfiles) select.add(new Option('SillyTavern · ' + profile.name + ' · ' + (profile.api || 'API'), 'st:' + profile.id));
+        const serverDefaultAvailable = Boolean(tasks[task]);
+        if (selected === '' && !serverDefaultAvailable) {
+            settings()[key] = 'disabled'; settings()[providerKey] = 'disabled'; select.value = 'disabled';
+        } else {
             select.value = selected;
+            if (select.value !== selected) select.value = selected === '' && serverDefaultAvailable ? '' : 'disabled';
         }
-    } catch {}
+        select.onchange = () => {
+            const value = select.value; settings()[key] = value;
+            if (value === 'disabled') settings()[providerKey] = 'disabled';
+            else if (value.startsWith('st:')) {
+                const profile = connectionProfiles.find(item => 'st:' + item.id === value);
+                if (profile) applyConnectionProfile(task, profile);
+            }
+            SillyTavern.getContext().saveSettingsDebounced();
+        };
+    }
 }
 async function testProvider(task) {
     const config = providerConfig(task);
@@ -181,6 +231,7 @@ async function onActivate() {
     root.querySelectorAll('.ae-tab').forEach(tab => tab.addEventListener('click', () => {
         root.querySelectorAll('.ae-tab').forEach(item => item.classList.toggle('active', item === tab));
         root.querySelectorAll('.ae-panel').forEach(panel => panel.classList.toggle('active', panel.dataset.panel === tab.dataset.tab));
+        if (tab.dataset.tab === 'providers') void refreshProfiles();
     }));
     root.querySelector('#ae-import-chat').addEventListener('click', () => void importCurrentChat());
     root.querySelector('#ae-test-server').addEventListener('click', () => void testServer());
