@@ -260,7 +260,7 @@ export function createAmnesicServer({
                     // active prompt window is excluded so the analyzer sees older source dialogue.
                     if (refreshDue && recent.length) {
                         const latestSequence = Math.max(...recent.map((m, i) => Number.isSafeInteger(m.sequence) ? m.sequence : turn - (recent.length - i - 1)));
-                        const evidenceQuery = recent.map(m => String(m.content ?? '')).join(' ').slice(-2400);
+                        const evidenceQuery = (recent.map(m => String(m.content ?? '')).join(' ') + '\\nCurrent user question: ' + String(body.query ?? '')).slice(-4000);
                         const evidenceFilters = { conversationId, maxSequence: Math.max(0, latestSequence - recent.length) };
                         const evidenceSemantic = await semanticContext(database, adapters, evidenceQuery, body.providers?.embeddings, evidenceFilters, semanticIndexes);
                         const evidenceResult = await retrieve(database, {
