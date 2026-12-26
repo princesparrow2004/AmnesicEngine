@@ -16,6 +16,6 @@ export function searchLexical(db,{query,filters={},limit}={}){
  if(f.toTimestamp){clauses.push('m.timestamp<=?');args.push(f.toTimestamp);}
  if(f.minSequence!=null){clauses.push('m.sequence>=?');args.push(f.minSequence);}
  if(f.maxSequence!=null){clauses.push('m.sequence<=?');args.push(f.maxSequence);}
- const sql='SELECT m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json,bm25(messages_fts) AS lexical_score FROM messages_fts JOIN messages m ON m.id=messages_fts.rowid LEFT JOIN conversations c ON c.id=m.conversation_id WHERE '+clauses.join(' AND ')+' ORDER BY lexical_score ASC,m.conversation_id ASC,m.sequence ASC LIMIT ?';
+ const sql='SELECT m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json,bm25(messages_fts) AS lexical_score FROM messages_fts JOIN messages m ON m.id=messages_fts.rowid JOIN message_revision_heads h ON h.message_id=m.id LEFT JOIN conversations c ON c.id=m.conversation_id WHERE '+clauses.join(' AND ')+' ORDER BY lexical_score ASC,m.conversation_id ASC,m.sequence ASC LIMIT ?';
  return db.prepare(sql).all(...args,f.limit).map((r,i)=>({...r,metadata:JSON.parse(r.metadata_json),rank:i+1,source:'lexical',score:r.lexical_score}));
 }
