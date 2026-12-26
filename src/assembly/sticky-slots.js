@@ -13,6 +13,7 @@ function mergeOverlappingCandidates(candidates){
    last.startSequence=Math.min(last.startSequence??item.startSequence,last.messages[0].sequence);
    last.endSequence=Math.max(last.endSequence??item.endSequence,last.messages.at(-1).sequence);
    last.anchorMessageIds=[...new Set([...(last.anchorMessageIds??[]),...(item.anchorMessageIds??[])])].sort();
+   last.evidence=[...new Map([...(last.evidence??[]),...(item.evidence??[])].map(evidence=>[JSON.stringify(evidence),evidence])).values()];
    last.score=Math.max(last.score,item.score);
    last.priority=last.score;
   }else merged.push({...item,anchorMessageIds:[...(item.anchorMessageIds??[])]});
