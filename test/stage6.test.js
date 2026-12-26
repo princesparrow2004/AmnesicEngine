@@ -202,3 +202,15 @@ test('ordinary questions retrieve relevant messages with OR token matching',asyn
  const hits=searchLexical(db,{query:'did the rain stop?',filters:{conversationId:'chat-stage6'}});
  assert.ok(hits.some(h=>h.source_message_id==='m1'));
 });
+
+
+test('newer equal-score evidence replaces an older full slot',async t=>{
+ const {db}=await fixture(t);
+ const [older]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m2'}]);
+ const [newer]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m10'}]);
+ const first=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...older,score:0.0164,priority:0.0164}],generationTurn:1,options:{slotCount:1,maxTokens:1000}});
+ const next=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...newer,score:0.0164,priority:0.0164}],generationTurn:2,options:{slotCount:1,maxTokens:1000}});
+ assert.notEqual(next.slots[0].windowKey,first.slots[0].windowKey);
+ assert.equal(next.slots[0].endSequence>first.slots[0].endSequence,true);
+ assert.equal(next.actions.replaced.length,1);
+});
