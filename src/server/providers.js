@@ -3,6 +3,14 @@ import { InMemoryCosineIndex } from '../retrieval/cosine.js';
 const TRANSIENT = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// Scene analysis must preserve the complete roleplay context; do not let Gemini
+// safety classifiers silently block or truncate the analysis response.
+const GEMINI_UNBLOCKED_SAFETY_SETTINGS = Object.freeze([
+    'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH',
+    'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT',
+    'HARM_CATEGORY_CIVIC_INTEGRITY'
+].map(category => Object.freeze({ category, threshold: 'BLOCK_NONE' })));
+
 export function loadProviderConfig(env = process.env) {
     if (!env.AMNESIC_PROVIDER_CONFIG) return { profiles: {}, tasks: {} };
     let parsed;
@@ -116,7 +124,7 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         if (provider.provider === 'gemini') {
             if (!provider.apiKey) throw new Error('Gemini API key is required.');
             const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
-            const data = await request(url, { ...provider, apiKey: '' }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens } });
+            const data = await request(url, { ...provider, apiKey: '' }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens }, safetySettings: GEMINI_UNBLOCKED_SAFETY_SETTINGS });
             text = data.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('');
         } else {
             const data = await request(openAiUrl(provider, 'chat/completions'), provider, {
