@@ -5,7 +5,7 @@ export function buildContextWindows(db,anchors,{windowSize=5,expandIf=null}={}){
  const grouped=new Map();for(const a of anchors){if(!grouped.has(a.conversation_id))grouped.set(a.conversation_id,[]);grouped.get(a.conversation_id).push(a);}
  const ranges=[],messagesByConversation=new Map();
  for(const [conversationId,items] of grouped){
-  const all=db.prepare('SELECT '+COLUMNS+' FROM messages WHERE conversation_id=? ORDER BY sequence,id').all(conversationId);
+  const all=db.prepare('SELECT '+COLUMNS+' FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? ORDER BY m.sequence,m.id').all(conversationId);
   messagesByConversation.set(conversationId,all);const byId=new Map(all.map((m,i)=>[m.source_message_id,i]));
   for(const anchor of items){const index=byId.get(anchor.source_message_id);if(index==null)continue;
    let left=Math.floor((windowSize-1)/2),right=windowSize-1-left,start=Math.max(0,index-left),end=Math.min(all.length-1,index+right);
