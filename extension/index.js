@@ -223,7 +223,7 @@ async function refreshProfiles() {
 }
 
 function parseSceneAnalysisResponse(raw) {
-    let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content ?? (typeof raw?.data === 'string' ? raw.data : null);
+    let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content ?? (typeof raw?.data === 'string' ? raw.data : raw?.data && typeof raw.data === 'object' ? JSON.stringify(raw.data) : null);
     if (typeof text !== 'string') throw new Error('Connection Profile returned no text.');
     const match = text.match(/\{[\s\S]*\}/);
     if (!match) throw new Error('Scene Analysis returned invalid JSON.');
