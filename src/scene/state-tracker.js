@@ -102,7 +102,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
   const request=prepare(input),cached=readState(db,request.conversationId),signals=deriveLocalSceneSignals(request.messages);
   const shifted=Boolean(detectShift(request.messages,cached.state)),due=cached.lastUpdatedSequence===null||Math.abs(request.turn-cached.lastUpdatedSequence)>=refreshEveryTurns,refreshScheduled=shifted||due;
   if(refreshScheduled&&!input.externalAnalysis)schedule(request.conversationId);
-  return {state:cached.state,version:cached.version,lastUpdatedSequence:cached.lastUpdatedSequence,localSignals:signals,refreshScheduled,refreshInProgress:inFlight.has(request.conversationId)||scheduled.has(request.conversationId),lastError:lastErrors.get(request.conversationId)?.message??null};
+  return {state:cached.state,version:cached.version,lastUpdatedSequence:cached.lastUpdatedSequence,localSignals:signals,historicalEvidence:refreshScheduled?request.historicalEvidence:[],refreshScheduled,refreshInProgress:inFlight.has(request.conversationId)||scheduled.has(request.conversationId),lastError:lastErrors.get(request.conversationId)?.message??null};
  }
  async function saveExternal(input){
   const request=prepare(input),pending=inFlight.get(request.conversationId);
