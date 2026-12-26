@@ -80,13 +80,13 @@ async function embedMissing(db, adapters, override, conversationId = null, batch
     const provider = adapters.resolve('embeddings', override);
     if (!provider) return { embedded: 0, remaining: 0, configured: false };
     const identity = providerIdentity(provider);
-    const sql = 'SELECT m.conversation_id,m.source_message_id,m.speaker,m.content FROM messages m LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '') + ' ORDER BY m.conversation_id,m.sequence LIMIT ?';
+    const sql = 'SELECT m.conversation_id,m.source_message_id,m.speaker,m.content FROM messages m JOIN message_revision_heads h ON h.message_id=m.id LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '') + ' ORDER BY m.conversation_id,m.sequence LIMIT ?';
     const args = conversationId ? [identity, provider.model, conversationId, batchSize] : [identity, provider.model, batchSize];
     const rows = db.prepare(sql).all(...args);
     if (!rows.length) return { embedded: 0, remaining: 0, configured: true, provider: provider.provider, model: provider.model };
     const vectors = await adapters.embedTexts(rows.map(row => row.speaker + ': ' + row.content), override);
     storeEmbeddings(db, { provider: identity, model: provider.model, rows, vectors });
-    const remaining = db.prepare('SELECT COUNT(*) AS count FROM messages m LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '')).get(...(conversationId ? [identity, provider.model, conversationId] : [identity, provider.model])).count;
+    const remaining = db.prepare('SELECT COUNT(*) AS count FROM messages m JOIN message_revision_heads h ON h.message_id=m.id LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '')).get(...(conversationId ? [identity, provider.model, conversationId] : [identity, provider.model])).count;
     return { embedded: rows.length, remaining, configured: true, provider: provider.provider, model: provider.model };
 }
 
@@ -110,7 +110,7 @@ async function semanticContext(db, adapters, query, override, filters, semanticI
 function anchorCandidates(db, conversationId, anchorIds, windowSize = 5) {
     if (!Array.isArray(anchorIds) || !anchorIds.length) return [];
     const rows = [];
-    const query = db.prepare('SELECT conversation_id,source_message_id,sequence FROM messages WHERE conversation_id=? AND source_message_id=?');
+    const query = db.prepare('SELECT m.conversation_id,m.source_message_id,m.sequence FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.source_message_id=? AND h.message_id=m.id');
     for (const id of anchorIds.slice(0, 100)) {
         if (typeof id !== 'string') continue;
         const row = query.get(conversationId, id);
@@ -239,8 +239,8 @@ export function createAmnesicServer({
                     scene = tracker.observe({ conversationId, turn, messages: recent });
                 }
                 const query = typeof body.query === 'string' ? body.query.trim() : '';
-                const filters = { ...(body.filters ?? {}), conversationId, ...(Number.isSafeInteger(body.maxSequence) ? { maxSequence: body.maxSequence } : {}) };
-                if (Number.isSafeInteger(body.excludeRecentTurns) && body.excludeRecentTurns > 0 && !Number.isSafeInteger(body.maxSequence)) {
+                const filters = { ...(body.filters ?? {}), conversationId, ...((Number.isSafeInteger(body.maxSequence) || Number.isSafeInteger(body.maxTurn)) ? { maxSequence: body.maxSequence ?? body.maxTurn } : {}) };
+                if (Number.isSafeInteger(body.excludeRecentTurns) && body.excludeRecentTurns > 0 && !Number.isSafeInteger(body.maxSequence) && !Number.isSafeInteger(body.maxTurn)) {
                     const latest = database.prepare('SELECT MAX(sequence) AS sequence FROM messages WHERE conversation_id=?').get(conversationId)?.sequence;
                     if (Number.isSafeInteger(latest)) filters.maxSequence = latest - body.excludeRecentTurns;
                 }
