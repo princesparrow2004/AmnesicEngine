@@ -296,7 +296,16 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [x] Run the complete suite on Node.js 22 and 24; CI run #51894665119 passed both jobs with 69 tests and zero failures, including extension module syntax validation.
 - [x] Add adapter success tests for OpenAI-compatible embeddings/chat completions, Ollama model discovery, Gemini embeddings, derived vector persistence, and semantic retrieval through the HTTP route.
 - [x] Verify the required prompt event names, payload shapes, awaited listener behavior, template renderer, and context helpers against SillyTavern 1.19.1 source.
-- [ ] **Milestone gate:** HTTP, provider, security, extension-client, and regression tests pass on Node.js 22 and 24; SillyTavern prompt hooks are verified against supported host versions.
+- [x] Fix SillyTavern tagged-template translation: use `ctx.translate(value)` when available and fall back to the raw string; never call `ctx.t(plainString)`.
+- [x] Add schema-v6 immutable per-turn revisions and a separate `message_revision_heads` table; preserve all previous rows and advance active heads transactionally on swipe/edit imports.
+- [x] Exclude superseded revisions from lexical FTS, semantic candidate resolution, metadata retrieval, context-window construction, and sticky-slot rehydration.
+- [x] Exclude the recent raw prompt buffer using `excludeRecentTurns`, `maxSequence`, or `maxTurn`, including context-window expansion and explicit anchor assembly.
+- [x] Prefer newer equal-priority evidence when replacing full sticky slots; merge overlapping and adjacent candidate windows before slot assignment.
+- [x] Increase extension retrieval timeout to 15 seconds and full-chat import timeout to 120 seconds; remove turn-result caching so failed lookups and swipes/regenerations are retried.
+- [x] Parse bracketed IPv6 Host headers, support bearer-token protection for remote binding, warn when remote binding is enabled without a token, and document Android/LAN `AMNESIC_CORS_ORIGINS` setup.
+- [x] Add regression tests for the strict tagged-template SillyTavern mock, swipe/edit revisions across turns, superseded-text exclusion across retrieval layers, recent-turn cutoff, and equal-score newer slot replacement.
+- [x] Run the full suite and extension syntax check on Node.js 22 and 24; CI run #51896544235 passed both jobs (75 tests, zero failures).
+- [ ] **Milestone gate:** code and automated regression gate passed; live narrow-screen SillyTavern UI validation and live provider interoperability remain manual acceptance checks.
 
 #### UI design language — adapted from NexusMemory and Mnemos
 - [x] Use an AMOLED-friendly near-black foundation with theme-aware text, cyan/blue primary accents, and orange/amber attention states.
