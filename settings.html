@@ -25,6 +25,15 @@
       </div>
       <p class="ae-note">Only exact messages confirmed in the local archive are excluded from outgoing prompts. Your visible chat and saved chat file are never modified. If the engine is unavailable or an older message is not archived, it stays in the prompt.</p>
     </details>
+    <details>
+      <summary>In-Memory Batch Context Trimming</summary>
+      <div class="ae-grid">
+        <label class="ae-wide ae-toggle"><input id="ae-batch-trim-archived" type="checkbox"> <span>Batch-trim archived older turns from AI prompt</span></label>
+        <label><span>Target Active Turns</span><input id="ae-batch-target-turns" type="number" min="1" max="500" step="1" value="40"></label>
+        <label><span>Trim Batch Size</span><input id="ae-batch-trim-size" type="number" min="1" max="200" step="1" value="15"></label>
+      </div>
+      <p class="ae-note">Off by default. When the visible chat exceeds Target Active Turns + Trim Batch Size, AmnesicEngine removes only complete older turns confirmed in SQLite and trims back to the target in one batch. This changes only the outgoing prompt array in memory; the visible chat and saved chat remain untouched. If the engine is unavailable, the conversation is not archived, or any message in an older turn is unarchived, that turn is retained.</p>
+    </details>
     <p id="ae-status" class="ae-status" role="status" data-i18n="Disconnected">Disconnected</p>
   </section>
   <section class="ae-panel" data-panel="providers">
