@@ -74,23 +74,29 @@ test('HTTP import, lexical retrieval, sticky assembly and state routes work with
 test('swiping and editing replies across turns append immutable revisions without 409 or stale retrieval', async t => {
     const { service, base } = await runningServer(t);
     const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const first = [{ message_id: 'st-0', sequence: 0, speaker: 'Mira', content: 'The original answer is gentle.' }];
+    const first = [
+        { message_id: 'st-0', sequence: 0, speaker: 'user', content: 'Are you still here?' },
+        { message_id: 'st-1', sequence: 1, speaker: 'Mira', content: 'The original answer is gentle.' }
+    ];
     assert.equal((await post('/v1/import', { conversationId: 'swipe-chat', messages: first })).status, 200);
-    const swipe = [{ ...first[0], content: 'The alternate answer is furious.' }];
+    const swipe = [{ ...first[1], content: 'The alternate answer is furious.' }];
     assert.equal((await post('/v1/observe', { conversationId: 'swipe-chat', messages: swipe, query: 'furious', generationTurn: 1 })).status, 200);
-    const nextTurn = [{ message_id: 'st-1', sequence: 1, speaker: 'user', content: 'Why are you angry?' }];
+    const nextTurn = [
+        { message_id: 'st-2', sequence: 2, speaker: 'user', content: 'Why are you angry?' },
+        { message_id: 'st-3', sequence: 3, speaker: 'Mira', content: 'I am trying to explain.' }
+    ];
     assert.equal((await post('/v1/observe', { conversationId: 'swipe-chat', messages: nextTurn, query: 'furious', generationTurn: 2 })).status, 200);
-    const editedReply = [{ message_id: 'st-1', sequence: 1, speaker: 'Mira', content: 'The edited answer is quietly afraid.' }];
+    const editedReply = [{ ...nextTurn[1], content: 'The edited answer is quietly afraid.' }];
     assert.equal((await post('/v1/observe', { conversationId: 'swipe-chat', messages: editedReply, query: 'quietly afraid', generationTurn: 3 })).status, 200);
     const retry = await post('/v1/observe', { conversationId: 'swipe-chat', messages: editedReply, query: 'quietly afraid', generationTurn: 4 });
     assert.equal(retry.status, 200);
-    const active = service.db.prepare('SELECT m.content FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=0').get('swipe-chat');
+    const active = service.db.prepare('SELECT m.content FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=1').get('swipe-chat');
     assert.equal(active.content, 'The alternate answer is furious.');
     const lexical = await post('/v1/retrieve', { conversationId: 'swipe-chat', query: 'gentle', limit: 10 });
     assert.equal((await lexical.json()).retrieval.rankedHits.length, 0);
     const current = await post('/v1/retrieve', { conversationId: 'swipe-chat', query: 'furious', limit: 10 });
     assert.ok((await current.json()).retrieval.rankedHits.length > 0);
-    assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND sequence=0').get('swipe-chat').n, 2);
+    assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND sequence=1').get('swipe-chat').n, 2);
 });
 
 test('recent-turn cutoff excludes raw prompt buffer from hits and expanded windows', async t => {
