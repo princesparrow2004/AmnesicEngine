@@ -181,7 +181,8 @@ export function createAmnesicServer({
                 return json(res, 200, { ok: true, service: 'AmnesicEngine', database: 'ready', providers: adapters.profileList().map(({ name, provider, model }) => ({ name, provider, model })) }, cors);
             }
             if (req.method === 'GET' && url.pathname === '/v1/providers') {
-                const tasks = Object.fromEntries(Object.entries(providerConfig.tasks ?? {}).map(([key, value]) => [key, typeof value === 'string' ? value : { provider: value.provider ?? value.type ?? 'openai-compatible', model: value.model ?? '' }]));\n                return json(res, 200, { profiles: adapters.profileList(), tasks }, cors);
+                const tasks = Object.fromEntries(Object.entries(providerConfig.tasks ?? {}).map(([key, value]) => [key, typeof value === 'string' ? value : { provider: value.provider ?? value.type ?? 'openai-compatible', model: value.model ?? '' }]));
+                return json(res, 200, { profiles: adapters.profileList(), tasks }, cors);
             }
             if (req.method === 'GET' && url.pathname === '/v1/state') {
                 const conversationId = requireString(url.searchParams.get('conversationId'), 'conversationId');
