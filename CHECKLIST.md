@@ -293,7 +293,8 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [x] Skip injection on server offline, timeout, malformed responses, or missing text-completion anchors.
 - [x] Keep direct API keys in page memory only; keep server-profile secrets out of diagnostics, health output, extension settings, and chat/archive metadata.
 - [x] Add node:test coverage for HTTP lifecycle/routes, no-provider operation, timeout/offline fallback, credential redaction, schema migration, and prompt insertion.
-- [ ] Run the complete suite and verify CI on Node.js 22 and 24.
+- [x] Run the complete suite on Node.js 22 and 24; CI run #51893779893 passed both jobs with 68 tests and zero failures.
+- [x] Add adapter success tests for OpenAI-compatible embeddings/chat completions, Ollama model discovery, Gemini embeddings, and derived vector persistence.
 - [ ] **Milestone gate:** HTTP, provider, security, extension-client, and regression tests pass on Node.js 22 and 24; SillyTavern prompt hooks are verified against supported host versions.
 
 #### UI design language — adapted from NexusMemory and Mnemos
