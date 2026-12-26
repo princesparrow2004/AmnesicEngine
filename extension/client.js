@@ -115,3 +115,33 @@ export function insertMessageAtDepth(messages, content, depth = 0) {
     messages.splice(Math.max(0, messages.length - safeDepth), 0, { role: 'system', content });
     return messages;
 }
+
+
+/**
+ * Batch-trims only complete older turns whose every source message is
+ * confirmed in the local archive. The caller supplies the archive coverage.
+ */
+export function trimArchivedPromptInBatches(promptMessages, chat, archivedSequences, targetActiveTurns = 40, trimBatchSize = 15) {
+    if (!Array.isArray(promptMessages) || !Array.isArray(chat) || !Array.isArray(archivedSequences)) {
+        return { messages: promptMessages, removed: 0, trimmed: false };
+    }
+    const target = Math.max(1, Math.floor(Number(targetActiveTurns) || 40));
+    const batch = Math.max(1, Math.floor(Number(trimBatchSize) || 15));
+    const turns = [];
+    for (let sequence = 0; sequence < chat.length; sequence++) {
+        const source = chat[sequence];
+        if (!source || (source.is_system && !source.is_user && !source.name)) continue;
+        if (source.is_user) turns.push({ sequences: [sequence] });
+        else if (turns.length) turns[turns.length - 1].sequences.push(sequence);
+        else turns.push({ sequences: [sequence] });
+    }
+    if (turns.length <= target + batch) return { messages: promptMessages, removed: 0, trimmed: false, turnCount: turns.length };
+    const oldTurns = turns.slice(0, Math.max(0, turns.length - target));
+    const eligible = oldTurns.flatMap(turn => turn.sequences);
+    const archived = new Set(archivedSequences.filter(Number.isSafeInteger));
+    // Never partially trim a turn: all of its source messages must be archived.
+    const completeArchived = new Set(oldTurns.filter(turn => turn.sequences.length && turn.sequences.every(sequence => archived.has(sequence))).flatMap(turn => turn.sequences));
+    if (!completeArchived.size) return { messages: promptMessages, removed: 0, trimmed: false, turnCount: turns.length };
+    const safe = trimArchivedPromptMessages(promptMessages, chat, [...completeArchived], chat.length - target * 2);
+    return { ...safe, trimmed: safe.removed > 0, turnCount: turns.length, eligibleCount: eligible.length };
+}
