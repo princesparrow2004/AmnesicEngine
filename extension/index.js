@@ -162,7 +162,8 @@ async function getInjection(ctx) {
 async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
     if (eventData?.dryRun || !Array.isArray(eventData?.chat)) return;
-    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(eventData.chat, ctx);\n    else await trimPromptIfArchived(eventData.chat, ctx);
+    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(eventData.chat, ctx);
+    else await trimPromptIfArchived(eventData.chat, ctx);
     const content = await getInjection(ctx);
     if (!content || !Array.isArray(eventData.chat)) return;
     insertMessageAtDepth(eventData.chat, content, settings().depth);
@@ -170,7 +171,8 @@ async function onChatPromptReady(eventData) {
 async function onGenerateAfterData(generateData, dryRun) {
     const ctx = SillyTavern.getContext();
     if (dryRun || !Array.isArray(generateData?.prompt)) return;
-    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(generateData.prompt, ctx);\n    else await trimPromptIfArchived(generateData.prompt, ctx);
+    if (settings().batchTrimArchivedContext) await trimPromptInBatchesIfArchived(generateData.prompt, ctx);
+    else await trimPromptIfArchived(generateData.prompt, ctx);
     const content = await getInjection(ctx);
     if (content && Array.isArray(generateData.prompt)) insertMessageAtDepth(generateData.prompt, content, settings().depth);
 }
@@ -330,7 +332,8 @@ async function onActivate() {
     if (modalElement) document.body.appendChild(modalElement);
     for (const [id, key, transform] of [
         ['ae-enabled', 'enabled', Boolean], ['ae-server-url', 'serverUrl'], ['ae-timeout', 'timeoutMs', Number],
-        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number], ['ae-trim-archived', 'trimArchivedContext', Boolean], ['ae-recent-messages', 'recentMessageCount', Number],\n        ['ae-batch-trim-archived', 'batchTrimArchivedContext', Boolean], ['ae-batch-target-turns', 'batchTargetActiveTurns', Number], ['ae-batch-trim-size', 'batchTrimSize', Number],
+        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number], ['ae-trim-archived', 'trimArchivedContext', Boolean], ['ae-recent-messages', 'recentMessageCount', Number],
+        ['ae-batch-trim-archived', 'batchTrimArchivedContext', Boolean], ['ae-batch-target-turns', 'batchTargetActiveTurns', Number], ['ae-batch-trim-size', 'batchTrimSize', Number],
         ['ae-embedding-profile', 'embeddingsProfile'], ['ae-scene-profile', 'sceneProfile'],
         ['ae-embedding-provider', 'embeddingsProvider'], ['ae-embedding-url', 'embeddingsUrl'], ['ae-embedding-model', 'embeddingsModel'],
         ['ae-scene-provider', 'sceneProvider'], ['ae-scene-url', 'sceneUrl'], ['ae-scene-model', 'sceneModel'], ['ae-scene-gemini-safety-mode', 'sceneGeminiSafetyMode']
