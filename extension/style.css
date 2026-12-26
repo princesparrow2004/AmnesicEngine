@@ -143,3 +143,49 @@
     border-radius: 14px !important;
   }
 }
+
+
+/* SillyTavern's own popup wrapper around the extension settings.
+   JS adds this class only to the popup containing #amnesic-engine-settings. */
+.popup.ae-st-popup-host,
+dialog.popup.ae-st-popup-host,
+#dialogue_popup.ae-st-popup-host {
+  position: fixed !important;
+  top: 50% !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: auto !important;
+  transform: translate(-50%, -50%) !important;
+  margin: 0 !important;
+  width: min(560px, calc(100vw - 32px)) !important;
+  max-width: calc(100vw - 32px) !important;
+  height: auto !important;
+  max-height: 76dvh !important;
+  max-height: 76vh !important;
+  max-height: 76dvh !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+.popup.ae-st-popup-host .popup-body,
+dialog.popup.ae-st-popup-host .popup-body,
+#dialogue_popup.ae-st-popup-host .popup-body,
+.popup.ae-st-popup-host .popup-content,
+dialog.popup.ae-st-popup-host .popup-content,
+#dialogue_popup.ae-st-popup-host .popup-content {
+  max-height: 76dvh !important;
+  max-height: 76vh !important;
+  max-height: 76dvh !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+@media (max-width: 600px) {
+  .popup.ae-st-popup-host,
+  dialog.popup.ae-st-popup-host,
+  #dialogue_popup.ae-st-popup-host {
+    width: calc(100vw - 32px) !important;
+    max-height: 76dvh !important;
+    max-height: 76vh !important;
+    max-height: 76dvh !important;
+  }
+}
