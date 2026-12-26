@@ -246,3 +246,19 @@ test('scene refresh forwards retrieved historical evidence to the analyzer',asyn
  assert.deepEqual(received,evidence);
  assert.equal(tracker.getState('chat-stage6').state.events[0].description,'The first meeting');
 });
+
+
+test('scene state persists structured events, relationships, and character knowledge for episodic retrieval',async t=>{
+ const {db,rows}=await fixture(t);
+ const tracker=createSceneStateTracker({db,analyzeState:async()=>({state:{
+  events:[{description:'Hana first met the user at the academy entrance',participants:['Hana','user'],source_message_ids:['m1'],source_sequences:[1],facts:['Hana helped with the suitcase'],confidence:0.95}],
+  relationships:[{characters:['Hana','user'],status:'growing trust',source_sequences:[1]}],
+  character_knowledge:[{character:'Hana',fact:'The user arrived carrying a suitcase',status:'known',source_sequences:[1]}]
+ },confidence:0.9})});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
+ const result=await retrieve(db,{query:'first meeting academy',filters:{conversationId:'chat-stage6'},limit:10});
+ assert.ok(result.rankedHits.some(hit=>hit.source==='event'&&hit.source_message_id==='m1'));
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_events WHERE conversation_id=?').get('chat-stage6').n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_relationships WHERE conversation_id=?').get('chat-stage6').n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM character_knowledge WHERE conversation_id=?').get('chat-stage6').n,1);
+});
