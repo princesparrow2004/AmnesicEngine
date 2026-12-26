@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openDatabase,importJsonl,searchLexical,buildContextWindows,assembleStickySlots,createSceneStateTracker} from '../src/index.js';
+import {openDatabase,importJsonl,searchLexical,buildContextWindows,assembleStickySlots,createSceneStateTracker,retrieve,InMemoryCosineIndex} from '../src/index.js';
 async function fixture(t){
  const dir=await mkdtemp(join(tmpdir(),'amnesic-stage6-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const file=join(dir,'chat.jsonl');
@@ -81,8 +81,8 @@ test('newer scene refresh wins over a delayed older completion',async t=>{
  const older=tracker.refreshNow({conversationId:'chat-stage6',turn:5,messages:rows.slice(0,5)});
  await new Promise(resolve=>setImmediate(resolve));
  tracker.observe({conversationId:'chat-stage6',turn:6,messages:rows.slice(0,6)});
- release();const stale=await older;await tracker.waitForIdle('chat-stage6');
- assert.equal(stale.write.superseded,true);assert.equal(tracker.getState('chat-stage6').state.turn,6);
+ release();const completed=await older;await tracker.waitForIdle('chat-stage6');
+ assert.equal(completed.write.saved,true);assert.equal(completed.state.turn,5);assert.equal(tracker.getState('chat-stage6').state.turn,6);
 });
 test('local scene signals use only the last three messages',async t=>{
  const {db,rows}=await fixture(t),tracker=createSceneStateTracker({db});
@@ -109,4 +109,96 @@ test('lowering the configured slot or token budget evicts weakest slots determin
  const result=assembleStickySlots(db,{conversationId:'chat-stage6',generationTurn:2,options:{slotCount:1,maxTokens:1}});
  assert.equal(result.slots.length,0);
  assert.equal(result.actions.evicted.length,2);
+});
+
+test('retrieve scores flow into the assembler and allow real retrieval to replace a full slot',async t=>{
+ const {db}=await fixture(t);
+ const first=await retrieve(db,{query:'rain',filters:{conversationId:'chat-stage6'},limit:10});
+ assert.ok(first.windows[0].score>0);
+ const initial=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:first.windows,generationTurn:1,options:{slotCount:1,maxTokens:1000}});
+ const semantic=new InMemoryCosineIndex().add({conversationId:'chat-stage6',messageId:'m9',sequence:9,speaker:'Mira',participants:['Jon'],vector:[1,0]});
+ const next=await retrieve(db,{query:'rooftop',queryVector:[1,0],semanticIndex:semantic,filters:{conversationId:'chat-stage6'},limit:10});
+ const replaced=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:next.windows,generationTurn:2,options:{slotCount:1,maxTokens:1000}});
+ assert.notEqual(replaced.slots[0].windowKey,initial.slots[0].windowKey);
+ assert.equal(replaced.actions.replaced.length,1);
+});
+test('expired windows enter cooldown instead of reappearing in the same assembly call',async t=>{
+ const {db}=await fixture(t),[window]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m5'}]);
+ assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[window],generationTurn:1,options:{ttl:2,cooldownTurns:1}});
+ const expired=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[window],generationTurn:3,options:{ttl:2,cooldownTurns:1}});
+ assert.equal(expired.slots.length,0);assert.deepEqual(expired.actions.expired.length,1);assert.equal(expired.actions.cooldownSkipped.length,1);
+ const stillCooling=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[window],generationTurn:4,options:{ttl:2,cooldownTurns:1}});
+ assert.equal(stillCooling.slots.length,0);
+ const eligible=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[window],generationTurn:5,options:{ttl:2,cooldownTurns:1}});
+ assert.equal(eligible.slots.length,1);
+});
+test('oversized candidate is skipped without evicting existing slots',async t=>{
+ const {db}=await fixture(t),[a]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m2'}]),[b]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m10'}]);
+ const seeded=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...a,score:2},{...b,score:1}],generationTurn:1,options:{slotCount:2,maxTokens:1000}});
+ const oversized={...buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m5'}])[0],messages:Array.from({length:200},(_,i)=>({sourceMessageId:'x'+i,speaker:'Mira',content:'x'.repeat(100)})),score:100};
+ const after=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[oversized],generationTurn:2,options:{slotCount:2,maxTokens:1000}});
+ assert.deepEqual(after.slots.map(s=>s.windowKey),seeded.slots.map(s=>s.windowKey));
+ assert.equal(after.actions.skippedOversized.length,1);
+});
+test('overlapping candidates collapse to one sticky slot',async t=>{
+ const {db}=await fixture(t),[a]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m5'}],{windowSize:5}),[b]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m6'}],{windowSize:5});
+ const result=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[a,b],generationTurn:1,options:{slotCount:4}});
+ assert.equal(result.slots.length,1);
+ assert.equal(result.slots[0].messages.length,new Set([...a.messages,...b.messages].map(m=>m.sourceMessageId)).size);
+});
+test('retained slot priority is refreshed without resetting its TTL',async t=>{
+ const {db}=await fixture(t),[a]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m2'}]),[b]=buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m10'}]);
+ const first=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...a,score:1}],generationTurn:1,options:{slotCount:1,maxTokens:1000}});
+ const retained=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...a,score:10}],generationTurn:2,options:{slotCount:1,maxTokens:1000}});
+ assert.equal(retained.slots[0].priority,10);assert.equal(retained.slots[0].expiresAtTurn,first.slots[0].expiresAtTurn);
+ const next=assembleStickySlots(db,{conversationId:'chat-stage6',candidates:[{...b,score:5}],generationTurn:3,options:{slotCount:1,maxTokens:1000}});
+ assert.equal(next.slots[0].windowKey,retained.slots[0].windowKey);
+});
+test('tracker saves a completed analysis then coalesces many newer observations',async t=>{
+ const {db,rows}=await fixture(t);let release,calls=0;
+ const tracker=createSceneStateTracker({db,analyzeState:async({turn})=>{calls++;if(turn===1)await new Promise(resolve=>{release=resolve;});return {state:{turn},confidence:0.8};}});
+ tracker.observe({conversationId:'chat-stage6',turn:1,messages:rows.slice(0,1)});
+ await new Promise(resolve=>setImmediate(resolve));
+ for(let turn=2;turn<=20;turn++)tracker.observe({conversationId:'chat-stage6',turn,messages:rows.slice(0,Math.min(turn,rows.length))});
+ release();await tracker.waitForIdle('chat-stage6');
+ assert.equal(tracker.getState('chat-stage6').state.turn,20);
+ assert.equal(calls,2);
+});
+test('failed database read at refresh start is caught and later refreshes recover',async t=>{
+ const {db,rows}=await fixture(t);let fail=true;
+ const proxy=new Proxy(db,{get(target,property){if(property==='prepare')return (...args)=>{if(fail&&String(args[0]).includes('FROM scene_states')){fail=false;throw Error('temporary database read failure');}return target.prepare(...args);};const value=target[property];return typeof value==='function'?value.bind(target):value;}});
+ const tracker=createSceneStateTracker({db:proxy});
+ tracker.observe({conversationId:'chat-stage6',turn:1,messages:rows.slice(0,2)});fail=true;
+ await tracker.waitForIdle('chat-stage6');
+ tracker.observe({conversationId:'chat-stage6',turn:2,messages:rows.slice(0,3)});
+ await tracker.waitForIdle('chat-stage6');
+ assert.ok(tracker.getState('chat-stage6').version>=1);
+});
+test('scene tracker supplies fallback sequences for messages without sequence',async t=>{
+ const {db}=await fixture(t),tracker=createSceneStateTracker({db});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:30,messages:[{speaker:'Mira',content:'A line.'},{speaker:'Jon',content:'A reply.'}]});
+ const state=tracker.getState('chat-stage6');
+ assert.equal(state.sourceStartSequence,29);assert.equal(state.sourceEndSequence,30);assert.equal(state.lastUpdatedSequence,30);
+});
+test('scene tracker accepts a rewind or branch to an earlier turn',async t=>{
+ const {db,rows}=await fixture(t),tracker=createSceneStateTracker({db});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:40,messages:rows.slice(0,4)});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:10,messages:rows.slice(4,6)});
+ assert.equal(tracker.getState('chat-stage6').lastUpdatedSequence,10);
+ assert.equal(tracker.getState('chat-stage6').state.turn,10);
+});
+test('stale in-flight analysis is committed before the coalesced newest turn',async t=>{
+ const {db,rows}=await fixture(t);let release;
+ const tracker=createSceneStateTracker({db,analyzeState:async({turn})=>{if(turn===5)await new Promise(resolve=>{release=resolve;});return {state:{turn},confidence:0.9};}});
+ const first=tracker.refreshNow({conversationId:'chat-stage6',turn:5,messages:rows.slice(0,5)});
+ await new Promise(resolve=>setImmediate(resolve));
+ tracker.observe({conversationId:'chat-stage6',turn:6,messages:rows.slice(0,6)});
+ release();const completed=await first;await tracker.waitForIdle('chat-stage6');
+ assert.equal(completed.write.saved,true);assert.equal(completed.state.turn,5);
+ assert.equal(tracker.getState('chat-stage6').state.turn,6);
+});
+test('ordinary questions retrieve relevant messages with OR token matching',async t=>{
+ const {db}=await fixture(t);
+ const hits=searchLexical(db,{query:'did the rain stop?',filters:{conversationId:'chat-stage6'}});
+ assert.ok(hits.some(h=>h.source_message_id==='m1'));
 });

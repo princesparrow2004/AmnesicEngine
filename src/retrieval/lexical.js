@@ -2,10 +2,10 @@ import {normalizeFilters} from './filters.js';
 function quoteFts(value){return '"'+String(value).replaceAll('"','""')+'"';}
 function toFtsPhrase(query){
  const input=String(query??'').trim();if(!input)return '';
- const phrases=[];
- const unquoted=input.replace(/"((?:[^"]|"")*)"/g,(_,phrase)=>{const clean=phrase.replaceAll('""','"').trim();if(clean)phrases.push(quoteFts(clean));return ' ';});
- for(const token of unquoted.match(/[\p{L}\p{N}]+/gu)??[])phrases.push(quoteFts(token));
- return phrases.join(' AND ');
+ const terms=[];
+ const unquoted=input.replace(/"((?:[^"]|"")*)"/g,(_,phrase)=>{const clean=phrase.replaceAll('""','"').trim();if(clean)terms.push(quoteFts(clean));return ' ';});
+ for(const token of unquoted.match(/[\p{L}\p{N}]+/gu)??[])terms.push(quoteFts(token));
+ return [...new Set(terms)].join(' OR ');
 }
 export function searchLexical(db,{query,filters={},limit}={}){
  const f=normalizeFilters({...filters,limit:limit??filters.limit}),phrase=toFtsPhrase(query);if(!phrase)return [];
