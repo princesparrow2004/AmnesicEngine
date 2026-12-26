@@ -71,7 +71,11 @@ export function assembleStickySlots(db,{conversationId,candidates=[],generationT
    let index=free();
    while(index<0||used()+item.cost>maxTokens){
     const weakest=db.prepare('SELECT * FROM assembly_slots WHERE conversation_id=? ORDER BY priority ASC,first_turn ASC,slot_index ASC LIMIT 1').get(conversationId);
-    if(!weakest||item.score<=weakest.priority){index=-1;break;}
+    const weakestMeta=weakest?JSON.parse(weakest.window_meta_json):{};
+    const weakestEnd=weakestMeta.window?.endSequence??-Infinity;
+    const candidateEnd=item.window.endSequence??-Infinity;
+    const winsTie=weakest&&item.score===weakest.priority&&candidateEnd>weakestEnd;
+    if(!weakest||item.score<weakest.priority||(item.score===weakest.priority&&!winsTie)){index=-1;break;}
     db.prepare('DELETE FROM assembly_slots WHERE conversation_id=? AND slot_index=?').run(conversationId,weakest.slot_index);
     actions.replaced.push({removed:weakest.window_key,added:item.key});index=weakest.slot_index;
    }
