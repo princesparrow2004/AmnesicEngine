@@ -107,16 +107,16 @@ async function semanticContext(db, adapters, query, override, filters, semanticI
     } catch (error) { return { queryVector: null, semanticIndex: null, embeddingError: error.message }; }
 }
 
-function anchorCandidates(db, conversationId, anchorIds, windowSize = 5) {
+function anchorCandidates(db, conversationId, anchorIds, windowSize = 5, maxSequence = null) {
     if (!Array.isArray(anchorIds) || !anchorIds.length) return [];
     const rows = [];
-    const query = db.prepare('SELECT m.conversation_id,m.source_message_id,m.sequence FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.source_message_id=? AND h.message_id=m.id');
+    const query = db.prepare('SELECT m.conversation_id,m.source_message_id,m.sequence FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.source_message_id=? AND h.message_id=m.id AND (? IS NULL OR m.sequence<=?)');
     for (const id of anchorIds.slice(0, 100)) {
         if (typeof id !== 'string') continue;
-        const row = query.get(conversationId, id);
+        const row = query.get(conversationId, id, maxSequence, maxSequence);
         if (row) rows.push(row);
     }
-    return buildContextWindows(db, rows, { windowSize });
+    return buildContextWindows(db, rows, { windowSize, maxSequence });
 }
 
 export function createAmnesicServer({
@@ -250,7 +250,7 @@ export function createAmnesicServer({
                     filters, limit: body.limit ?? 20, windowSize: body.windowSize ?? 5
                 }) : { query: '', rankedHits: [], windows: [], diagnostics: { layerA: 0, semantic: 0, windowCount: 0 } };
                 let candidates = result.windows;
-                if (!candidates.length && Array.isArray(body.anchorMessageIds)) candidates = anchorCandidates(database, conversationId, body.anchorMessageIds, body.windowSize ?? 5);
+                if (!candidates.length && Array.isArray(body.anchorMessageIds)) candidates = anchorCandidates(database, conversationId, body.anchorMessageIds, body.windowSize ?? 5, filters.maxSequence);
                 const generationTurn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
                 const assembly = assembleStickySlots(database, {
                     conversationId, candidates, generationTurn, sceneKey: body.sceneKey ?? null,
@@ -264,7 +264,7 @@ export function createAmnesicServer({
 
             if (url.pathname === '/v1/assemble') {
                 const conversationId = requireString(body.conversationId, 'conversationId');
-                const candidates = anchorCandidates(database, conversationId, body.anchorMessageIds ?? [], body.windowSize ?? 5);
+                const candidates = anchorCandidates(database, conversationId, body.anchorMessageIds ?? [], body.windowSize ?? 5, Number.isSafeInteger(body.maxSequence) ? body.maxSequence : (Number.isSafeInteger(body.maxTurn) ? body.maxTurn : null));
                 const generationTurn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : 0;
                 const assembly = assembleStickySlots(database, {
                     conversationId, candidates, generationTurn, sceneKey: body.sceneKey ?? null,
