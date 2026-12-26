@@ -3,7 +3,7 @@ import { buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, requestEn
 const MODULE = 'amnesic_engine';
 const TEMPLATE = 'third-party/AmnesicEngine';
 const DEFAULTS = Object.freeze({
-    enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 1800,
+    enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 15000, importTimeoutMs: 120000, retrievalTimeoutMs: 15000, rawContextWindow: 40,
     depth: 3, windowSize: 5, embeddingsProfile: '', sceneProfile: '',
     embeddingsProvider: 'openai-compatible', embeddingsUrl: '', embeddingsModel: '',
     sceneProvider: 'openai-compatible', sceneUrl: '', sceneModel: ''
@@ -11,10 +11,11 @@ const DEFAULTS = Object.freeze({
 const runtimeKeys = { embeddings: '', sceneAnalysis: '' };
 let root = null;
 let boundEvents = null;
-let lastResultKey = '';
-let lastResultPromise = null;
 
-function tr(value) { return SillyTavern.getContext().t(value); }
+function tr(value) {
+    const ctx = SillyTavern.getContext();
+    try { return typeof ctx.translate === 'function' ? ctx.translate(value) : value; } catch { return value; }
+}
 
 function settings() {
     const ctx = SillyTavern.getContext();
@@ -75,23 +76,18 @@ function retrievalBody(ctx) {
     const embeddings = providerConfig('embeddings'), sceneAnalysis = providerConfig('sceneAnalysis');
     return {
         conversationId: currentConversation(ctx), messages, query: String(latestUser?.mes ?? ''),
-        generationTurn: Math.max(0, (ctx.chat ?? []).filter(message => !message.is_user && !message.is_system).length), windowSize: s.windowSize,
+        generationTurn: Math.max(0, (ctx.chat ?? []).filter(message => !message.is_user && !message.is_system).length), windowSize: s.windowSize, excludeRecentTurns: s.rawContextWindow, maxSequence: Math.max(-1, (ctx.chat ?? []).length - s.rawContextWindow - 1),
         providers: { ...(embeddings ? { embeddings } : {}), ...(sceneAnalysis ? { sceneAnalysis } : {}) }
     };
 }
 async function getInjection(ctx) {
     const s = settings();
     if (!s.enabled || !(ctx.chat ?? []).length) return '';
-    const body = retrievalBody(ctx), key = body.conversationId + ':' + body.generationTurn + ':' + body.query;
-    if (key === lastResultKey && lastResultPromise) return lastResultPromise;
-    lastResultKey = key;
-    lastResultPromise = (async () => {
-        const result = await requestEngine(s.serverUrl, '/v1/observe', body, s.timeoutMs);
-        if (!result.ok) { updateStatus(ctx.t(result.error), 'error'); return ''; }
-        updateStatus(tr('Connected'), 'ok');
-        return formatStickySlots(result.data.assembly?.slots ?? []);
-    })();
-    return lastResultPromise;
+    const body = retrievalBody(ctx);
+    const result = await requestEngine(s.serverUrl, '/v1/observe', body, Number(s.retrievalTimeoutMs) || 15000);
+    if (!result.ok) { updateStatus(tr(result.error), 'error'); return ''; }
+    updateStatus(tr('Connected'), 'ok');
+    return formatStickySlots(result.data.assembly?.slots ?? []);
 }
 async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
@@ -119,8 +115,8 @@ async function importCurrentChat() {
     const result = await requestEngine(settings().serverUrl, '/v1/import', {
         conversationId: currentConversation(ctx), messages,
         ...(embeddings ? { providers: { embeddings } } : {})
-    }, settings().timeoutMs);
-    if (!result.ok) { updateStatus(result.error, 'error'); return showModal('Import Failed', result.error); }
+    }, Number(settings().importTimeoutMs) || 120000);
+    if (!result.ok) { updateStatus(tr(result.error), 'error'); return showModal('Import Failed', result.error); }
     const data = result.data;
     updateStatus(tr('Chat imported'), 'ok');
     const summary = tr('Imported') + ': ' + data.imported + '\n' + tr('Skipped') + ': ' + data.skipped + '\n' + tr('Embeddings') + ': ' + (data.embeddings?.embedded ?? 0) + '\n' + tr('Pending embeddings') + ': ' + (data.embeddings?.remaining ?? 0);
