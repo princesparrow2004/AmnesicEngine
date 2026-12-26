@@ -72,11 +72,19 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
  function observe(input){
   const request=prepare(input),cached=readState(db,request.conversationId),signals=deriveLocalSceneSignals(request.messages);
   const shifted=Boolean(detectShift(request.messages,cached.state)),due=cached.lastUpdatedSequence===null||Math.abs(request.turn-cached.lastUpdatedSequence)>=refreshEveryTurns,refreshScheduled=shifted||due;
-  if(refreshScheduled)schedule(request.conversationId);
+  if(refreshScheduled&&!input.externalAnalysis)schedule(request.conversationId);
   return {state:cached.state,version:cached.version,lastUpdatedSequence:cached.lastUpdatedSequence,localSignals:signals,refreshScheduled,refreshInProgress:inFlight.has(request.conversationId)||scheduled.has(request.conversationId),lastError:lastErrors.get(request.conversationId)?.message??null};
+ }
+ async function saveExternal(input){
+  const request=prepare(input),pending=inFlight.get(request.conversationId);
+  if(pending)await pending;
+  if(!input.state||typeof input.state!=='object'||Array.isArray(input.state))throw new TypeError('External scene analysis must provide a state object.');
+  const write=saveState(db,{conversationId:request.conversationId,turn:request.turn,messages:request.messages,state:input.state,confidence:Number.isFinite(input.confidence)?input.confidence:0.65,provenance:input.provenance??{source:'external-analyzer'}});
+  lastErrors.delete(request.conversationId);
+  return {...readState(db,request.conversationId),write};
  }
  async function refreshNow(input){const request=prepare(input);const pending=inFlight.get(request.conversationId);if(pending)await pending;return run(request.conversationId);}
  async function waitForIdle(id){while(inFlight.has(id)||scheduled.has(id)){if(inFlight.has(id))await inFlight.get(id);else await new Promise(resolve=>setImmediate(resolve));}return readState(db,id);}
  function getState(id){return readState(db,id);}
- return {observe,refreshNow,waitForIdle,getState};
+ return {observe,refreshNow,saveExternal,waitForIdle,getState};
 }
