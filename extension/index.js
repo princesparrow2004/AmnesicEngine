@@ -1,10 +1,10 @@
-import { buildMessageSnapshot, formatStickySlots, insertMessageAtDepth, trimArchivedPromptMessages, requestEngine } from './client.js';
+import { buildMessageSnapshot, formatStickySlots, insertMessageAtDepth, trimArchivedPromptMessages, trimArchivedPromptInBatches, requestEngine } from './client.js';
 
 const MODULE = 'amnesic_engine';
 const TEMPLATE = 'third-party/AmnesicEngine';
 const DEFAULTS = Object.freeze({
     enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 15000, importTimeoutMs: 120000, retrievalTimeoutMs: 15000, rawContextWindow: 40,
-    depth: 0, windowSize: 5, trimArchivedContext: true, recentMessageCount: 40, embeddingsProfile: '', sceneProfile: '',
+    depth: 0, windowSize: 5, trimArchivedContext: true, recentMessageCount: 40, batchTrimArchivedContext: false, batchTargetActiveTurns: 40, batchTrimSize: 15, embeddingsProfile: '', sceneProfile: '',
     embeddingsProvider: 'disabled', embeddingsUrl: '', embeddingsModel: '',
     sceneProvider: 'disabled', sceneUrl: '', sceneModel: '', sceneGeminiSafetyMode: 'block-none'
 });
@@ -97,6 +97,32 @@ async function trimPromptIfArchived(promptMessages, ctx) {
     }
     return result;
 }
+async function trimPromptInBatchesIfArchived(promptMessages, ctx) {
+    const s = settings(), chat = Array.isArray(ctx.chat) ? ctx.chat : [];
+    if (!s.enabled || !s.batchTrimArchivedContext || !Array.isArray(promptMessages) || !chat.length) return { removed: 0 };
+    const target = Math.max(1, Math.min(500, Math.floor(Number(s.batchTargetActiveTurns) || 40)));
+    const batch = Math.max(1, Math.min(200, Math.floor(Number(s.batchTrimSize) || 15)));
+    let userTurns = 0, cutoff = 0;
+    for (let index = chat.length - 1; index >= 0; index--) {
+        if (chat[index]?.is_user) {
+            userTurns++;
+            if (userTurns === target) { cutoff = index; break; }
+        }
+    }
+    if (userTurns <= target + batch || cutoff <= 0) return { removed: 0, turnCount: userTurns };
+    const candidates = buildMessageSnapshot(chat.slice(0, cutoff), currentConversation(ctx));
+    if (!candidates.length) return { removed: 0 };
+    const coverage = await requestEngine(s.serverUrl, '/v1/archive/coverage', {
+        conversationId: currentConversation(ctx), messages: candidates
+    }, Number(s.retrievalTimeoutMs) || 15000);
+    if (!coverage.ok || !Array.isArray(coverage.data?.archivedSequences)) return { removed: 0, failedOpen: true };
+    const result = trimArchivedPromptInBatches(promptMessages, chat, coverage.data.archivedSequences, target, batch);
+    if (result.removed) {
+        promptMessages.splice(0, promptMessages.length, ...result.messages);
+        updateStatus(tr('Batch-trimmed archived context: ') + result.removed, 'ok');
+    }
+    return result;
+}
 function retrievalBody(ctx) {
     const s = settings(), messages = snapshot(ctx, 12);
     const latestUser = [...(ctx.chat ?? [])].reverse().find(message => message.is_user);
@@ -136,7 +162,7 @@ async function getInjection(ctx) {
 async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
     if (eventData?.dryRun || !Array.isArray(eventData?.chat)) return;
-    await trimPromptIfArchived(eventData.chat, ctx);
+    await trimPromptIfArchived(eventData.chat, ctx);\n    await trimPromptInBatchesIfArchived(eventData.chat, ctx);
     const content = await getInjection(ctx);
     if (!content || !Array.isArray(eventData.chat)) return;
     insertMessageAtDepth(eventData.chat, content, settings().depth);
@@ -144,7 +170,7 @@ async function onChatPromptReady(eventData) {
 async function onGenerateAfterData(generateData, dryRun) {
     const ctx = SillyTavern.getContext();
     if (dryRun || !Array.isArray(generateData?.prompt)) return;
-    await trimPromptIfArchived(generateData.prompt, ctx);
+    await trimPromptIfArchived(generateData.prompt, ctx);\n    await trimPromptInBatchesIfArchived(generateData.prompt, ctx);
     const content = await getInjection(ctx);
     if (content && Array.isArray(generateData.prompt)) insertMessageAtDepth(generateData.prompt, content, settings().depth);
 }
@@ -304,7 +330,7 @@ async function onActivate() {
     if (modalElement) document.body.appendChild(modalElement);
     for (const [id, key, transform] of [
         ['ae-enabled', 'enabled', Boolean], ['ae-server-url', 'serverUrl'], ['ae-timeout', 'timeoutMs', Number],
-        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number], ['ae-trim-archived', 'trimArchivedContext', Boolean], ['ae-recent-messages', 'recentMessageCount', Number],
+        ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number], ['ae-trim-archived', 'trimArchivedContext', Boolean], ['ae-recent-messages', 'recentMessageCount', Number],\n        ['ae-batch-trim-archived', 'batchTrimArchivedContext', Boolean], ['ae-batch-target-turns', 'batchTargetActiveTurns', Number], ['ae-batch-trim-size', 'batchTrimSize', Number],
         ['ae-embedding-profile', 'embeddingsProfile'], ['ae-scene-profile', 'sceneProfile'],
         ['ae-embedding-provider', 'embeddingsProvider'], ['ae-embedding-url', 'embeddingsUrl'], ['ae-embedding-model', 'embeddingsModel'],
         ['ae-scene-provider', 'sceneProvider'], ['ae-scene-url', 'sceneUrl'], ['ae-scene-model', 'sceneModel'], ['ae-scene-gemini-safety-mode', 'sceneGeminiSafetyMode']
