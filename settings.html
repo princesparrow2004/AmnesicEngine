@@ -1,0 +1,53 @@
+<div id="amnesic-engine-settings" class="amnesic-engine">
+  <div class="ae-tabs" role="tablist">
+    <button interactable class="ae-tab active" data-tab="general" data-i18n="General">General</button>
+    <button interactable class="ae-tab" data-tab="providers" data-i18n="Providers">Providers</button>
+    <button interactable class="ae-tab" data-tab="diagnostics" data-i18n="Diagnostics">Diagnostics</button>
+  </div>
+  <section class="ae-panel active" data-panel="general">
+    <div class="ae-actions">
+      <button interactable id="ae-import-chat" class="ae-primary" data-i18n="Import Chat">Import Chat</button>
+      <button interactable id="ae-test-server" data-i18n="Test Connection">Test Connection</button>
+      <label class="ae-toggle"><input id="ae-enabled" type="checkbox" checked> <span data-i18n="Enabled">Enabled</span></label>
+    </div>
+    <details open><summary data-i18n="Engine">Engine</summary>
+      <div class="ae-grid">
+        <label><span data-i18n="Server URL">Server URL</span><input id="ae-server-url" type="url" value="http://127.0.0.1:4317"></label>
+        <label><span data-i18n="Request timeout (ms)">Request timeout (ms)</span><input id="ae-timeout" type="number" min="250" max="10000" step="250" value="1800"></label>
+        <label><span data-i18n="In-Chat depth">In-Chat depth</span><input id="ae-depth" type="number" min="1" max="20" value="3"></label>
+        <label><span data-i18n="Context window">Context window</span><input id="ae-window" type="number" min="3" max="15" value="5"></label>
+      </div>
+    </details>
+    <p id="ae-status" class="ae-status" role="status" data-i18n="Disconnected">Disconnected</p>
+  </section>
+  <section class="ae-panel" data-panel="providers">
+    <details open><summary data-i18n="Embeddings">Embeddings</summary>
+      <div class="ae-grid">
+        <label><span data-i18n="Connection Profile">Connection Profile</span><select id="ae-embedding-profile"><option value="" data-i18n="Server default">Server default</option></select></label>
+        <label><span data-i18n="Provider">Provider</span><select id="ae-embedding-provider"><option value="openai-compatible" data-i18n="OpenAI-compatible">OpenAI-compatible</option><option value="ollama" data-i18n="Ollama">Ollama</option><option value="gemini" data-i18n="Gemini">Gemini</option></select></label>
+        <label><span data-i18n="Base URL">Base URL</span><input id="ae-embedding-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label><span data-i18n="Model">Model</span><input id="ae-embedding-model" type="text" placeholder="Embedding model" data-i18n="[placeholder]Embedding model"></label>
+        <label class="ae-wide"><span data-i18n="API Key">API Key</span><input id="ae-embedding-key" type="password" autocomplete="off" placeholder="Not saved" data-i18n="[placeholder]Not saved"></label>
+      </div>
+      <div class="ae-actions"><button interactable id="ae-test-embedding" data-i18n="Test Embeddings">Test Embeddings</button><button interactable id="ae-refresh-models" data-i18n="Refresh Models">Refresh Models</button></div>
+    </details>
+    <details><summary data-i18n="Scene Analysis">Scene Analysis</summary>
+      <div class="ae-grid">
+        <label><span data-i18n="Connection Profile">Connection Profile</span><select id="ae-scene-profile"><option value="" data-i18n="Server default">Server default</option></select></label>
+        <label><span data-i18n="Provider">Provider</span><select id="ae-scene-provider"><option value="openai-compatible">OpenAI-compatible</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option></select></label>
+        <label><span data-i18n="Base URL">Base URL</span><input id="ae-scene-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label><span data-i18n="Model">Model</span><input id="ae-scene-model" type="text" placeholder="Chat model" data-i18n="[placeholder]Chat model"></label>
+        <label class="ae-wide"><span data-i18n="API Key">API Key</span><input id="ae-scene-key" type="password" autocomplete="off" placeholder="Not saved" data-i18n="[placeholder]Not saved"></label>
+      </div>
+      <div class="ae-actions"><button interactable id="ae-test-scene" data-i18n="Test Analysis">Test Analysis</button></div>
+    </details>
+    <p class="ae-note" data-i18n="Chat messages and direct API keys are sent to the local engine. Server profiles use AMNESIC_PROVIDER_CONFIG.">Direct API keys are held in page memory and cleared on reload. Server profiles use AMNESIC_PROVIDER_CONFIG.</p>
+  </section>
+  <section class="ae-panel" data-panel="diagnostics">
+    <div class="ae-actions"><button interactable id="ae-refresh-status" data-i18n="Refresh Status">Refresh Status</button><button interactable id="ae-clear-keys" class="ae-warning" data-i18n="Clear Keys">Clear Keys</button></div>
+    <pre class="ae-diagnostics" data-i18n="No diagnostics">No diagnostics.</pre>
+  </section>
+  <div class="ae-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ae-modal-title">
+    <div class="ae-modal-card"><header><strong class="ae-modal-title" id="ae-modal-title">Engine</strong><button interactable class="ae-modal-close" aria-label="Close" data-i18n="[aria-label]Close">×</button></header><pre class="ae-modal-body"></pre></div>
+  </div>
+</div>
