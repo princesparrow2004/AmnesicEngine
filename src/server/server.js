@@ -236,7 +236,7 @@ export function createAmnesicServer({
                     const turn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
                     sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
                     const recent = Array.isArray(body.messages) ? body.messages.slice(-10) : [];
-                    scene = tracker.observe({ conversationId, turn, messages: recent });
+                    scene = tracker.observe({ conversationId, turn, messages: recent, externalAnalysis: Boolean(body.externalSceneAnalysis) });
                 }
                 const query = typeof body.query === 'string' ? body.query.trim() : '';
                 const filters = { ...(body.filters ?? {}), conversationId, ...((Number.isSafeInteger(body.maxSequence) || Number.isSafeInteger(body.maxTurn)) ? { maxSequence: body.maxSequence ?? body.maxTurn } : {}) };
@@ -260,6 +260,15 @@ export function createAmnesicServer({
                     conversationId, retrieval: { rankedHits: result.rankedHits, diagnostics: { ...result.diagnostics, embeddingError: semantic.embeddingError } },
                     assembly, scene
                 }, cors);
+            }
+
+            if (url.pathname === '/v1/state/result') {
+                const conversationId = requireString(body.conversationId, 'conversationId');
+                if (!Number.isSafeInteger(body.turn) || body.turn < 0) throw Object.assign(new Error('turn must be a non-negative safe integer.'), { status: 400 });
+                if (!Array.isArray(body.messages)) throw Object.assign(new Error('messages must be an array.'), { status: 400 });
+                if (!body.state || typeof body.state !== 'object' || Array.isArray(body.state)) throw Object.assign(new Error('state must be a JSON object.'), { status: 400 });
+                const saved = await tracker.saveExternal({ conversationId, turn: body.turn, messages: body.messages.slice(-10), state: body.state, confidence: body.confidence, provenance: body.provenance });
+                return json(res, 200, saved, cors);
             }
 
             if (url.pathname === '/v1/assemble') {
