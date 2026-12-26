@@ -85,13 +85,46 @@ curl -X POST http://127.0.0.1:4317/v1/import \
 
 For `/v1/import`, send either `{"jsonl":"..."}` or `{"conversationId":"chat-1","messages":[{"message_id":"m1","sequence":1,"speaker":"Mira","content":"..."}]}`. Message IDs and sequence values should remain stable across calls. Re-importing unchanged content is idempotent; changed content at an existing turn appends an immutable revision and advances that turn's active head.
 
-## SillyTavern extension
+## SillyTavern installation
 
-The thin client is in `extension/`:
-- `manifest.json`, `index.js`, `settings.html`, `style.css`, and transport helpers in `client.js`.
-- Copy the folder to `data/<user>/extensions/third-party/AmnesicEngine` in SillyTavern, then reload extensions.
+### One-click Git installation (recommended)
+
+1. Start SillyTavern and open **Extensions**.
+2. Open **Install Extension** (in some versions this is under the Extensions menu).
+3. Paste this repository URL exactly:
+
+   `https://github.com/princesparrow2004/AmnesicEngine`
+
+4. Install, then reload the SillyTavern page (or restart SillyTavern if it does not appear).
+5. Open the **AmnesicEngine** section in the Extensions panel.
+
+SillyTavern's Git installer requires Git to be installed on the device running the SillyTavern server. The repository root contains the extension manifest and entry points so the repository URL can be installed directly; do not paste the `extension/` subdirectory URL.
+
+### Android / Termux backend
+
+The SillyTavern extension and the AmnesicEngine HTTP service are two separate pieces. Installing the extension does **not** start the service.
+
+In Termux, clone the repository into a separate directory (not inside SillyTavern's extension folder), install no extra packages, and start the service:
+
+```sh
+pkg install git nodejs-lts
+git clone https://github.com/princesparrow2004/AmnesicEngine.git
+cd AmnesicEngine
+npm start
+```
+
+Keep this Termux session running. The default service address is `http://127.0.0.1:4317`. In the extension settings, use that address when SillyTavern and the engine run on the same Android device. If they run on different devices, configure a reachable LAN address and authentication; do not expose an unauthenticated service to the network.
+
+### Manual installation
+
+If the Git installer is unavailable, clone the repository into SillyTavern's current user's extension directory as `AmnesicEngine`, or use the all-users third-party extension directory. The root `manifest.json` is required for SillyTavern to detect it. Restart/reload SillyTavern after copying.
+
+### First use
+
 - Start the local service separately with `npm start`.
-- Use **Import Chat** once to archive the current conversation. The generation hooks then send a small recent-message window to `/v1/observe`.
+- In the AmnesicEngine extension panel, set the service URL to `http://127.0.0.1:4317` and select **Test Connection**.
+- Use **Import Chat** once to archive the currently open conversation. Do not delete or clear the SillyTavern chat; import is non-destructive.
+- The generation hooks then send a small recent-message window to `/v1/observe`.
 - Chat Completion uses `CHAT_COMPLETION_PROMPT_READY`; Text Completion uses `GENERATE_AFTER_DATA`. Retrieved excerpts are inserted at the configured In-Chat depth (default 3) immediately before the matching recent message anchor. If the anchor is unavailable, injection is skipped.
 - If the service is offline or times out, the extension skips retrieval and normal generation continues.
 
