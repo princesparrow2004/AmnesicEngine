@@ -30,7 +30,7 @@ const MIGRATIONS=[
  CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}},
  {version:5,apply(db){db.exec(`
  CREATE TABLE IF NOT EXISTS message_embeddings(conversation_id TEXT NOT NULL,source_message_id TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,dimensions INTEGER NOT NULL CHECK(dimensions>0),vector_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(conversation_id,source_message_id,provider,model),FOREIGN KEY(conversation_id,source_message_id) REFERENCES messages(conversation_id,source_message_id) ON DELETE RESTRICT);
- CREATE INDEX IF NOT EXISTS idx_message_embeddings_provider ON message_embeddings(provider,model,conversation_id);`);}}
+ CREATE INDEX IF NOT EXISTS idx_message_embeddings_provider ON message_embeddings(provider,model,conversation_id);`);}},
  {version:6,apply(db){db.exec(`
  DROP TRIGGER IF EXISTS messages_reject_replacement;
  DROP TRIGGER IF EXISTS messages_immutable_update;
