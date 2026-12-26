@@ -204,6 +204,21 @@ export function createAmnesicServer({
             if (req.method !== 'POST') return json(res, 404, { error: 'Route not found.' }, cors);
             const body = await readBody(req);
 
+            if (url.pathname === '/v1/archive/coverage') {
+                const conversationId = requireString(body.conversationId, 'conversationId');
+                if (!Array.isArray(body.messages)) throw Object.assign(new Error('messages must be an array.'), { status: 400 });
+                const conversation = database.prepare('SELECT id FROM conversations WHERE source_key=? OR id=? LIMIT 1').get(conversationId, conversationId);
+                if (!conversation) return json(res, 200, { conversationId, archivedSequences: [], archivedCount: 0 }, cors);
+                const active = database.prepare('SELECT m.speaker,m.content FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=?');
+                const archivedSequences = [];
+                for (const message of body.messages) {
+                    if (!Number.isSafeInteger(message?.sequence) || message.sequence < 0 || typeof message.speaker !== 'string' || typeof message.content !== 'string') continue;
+                    const stored = active.get(conversation.id, message.sequence);
+                    if (stored && stored.speaker === message.speaker && stored.content === message.content) archivedSequences.push(message.sequence);
+                }
+                return json(res, 200, { conversationId, archivedSequences, archivedCount: archivedSequences.length }, cors);
+            }
+
             if (url.pathname === '/v1/import') {
                 const result = await importPayload(database, body);
                 let embeddings = { configured: false, embedded: 0, remaining: 0 };
