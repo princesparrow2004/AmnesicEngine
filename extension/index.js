@@ -220,4 +220,4 @@ function onClean() {
     ctx.saveSettingsDebounced();
     runtimeKeys.embeddings = ''; runtimeKeys.sceneAnalysis = '';
 }
-export { onActivate, onClean };
+export { onActivate, onClean, tr };
