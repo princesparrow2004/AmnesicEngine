@@ -14,9 +14,16 @@
       <div class="ae-grid">
         <label><span data-i18n="Server URL">Server URL</span><input id="ae-server-url" type="url" value="http://127.0.0.1:4317"></label>
         <label><span data-i18n="Request timeout (ms)">Request timeout (ms)</span><input id="ae-timeout" type="number" min="250" max="10000" step="250" value="1800"></label>
-        <label><span data-i18n="In-Chat depth">In-Chat depth</span><input id="ae-depth" type="number" min="1" max="20" value="3"></label>
+        <label><span data-i18n="In-Chat depth">In-Chat depth (0 = after recent messages)</span><input id="ae-depth" type="number" min="0" max="20" value="0"></label>
         <label><span data-i18n="Context window">Context window</span><input id="ae-window" type="number" min="3" max="15" value="5"></label>
       </div>
+    </details>
+    <details open><summary>Context Management</summary>
+      <div class="ae-grid">
+        <label class="ae-wide ae-toggle"><input id="ae-trim-archived" type="checkbox" checked> <span>Exclude archived messages older than the recent window from AI context</span></label>
+        <label><span>Recent messages to keep</span><input id="ae-recent-messages" type="number" min="0" max="500" step="1" value="40"></label>
+      </div>
+      <p class="ae-note">Only exact messages confirmed in the local archive are excluded from outgoing prompts. Your visible chat and saved chat file are never modified. If the engine is unavailable or an older message is not archived, it stays in the prompt.</p>
     </details>
     <p id="ae-status" class="ae-status" role="status" data-i18n="Disconnected">Disconnected</p>
   </section>
