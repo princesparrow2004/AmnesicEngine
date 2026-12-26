@@ -15,10 +15,7 @@ function normalizeProvider(input = {}) {
     const provider = String(input.provider ?? input.type ?? 'openai-compatible').toLowerCase();
     const baseUrl = String(input.baseUrl ?? input.base_url ?? (provider === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1')).replace(/\/+$/, '');
     return {
-        provider,
-        baseUrl,
-        model: String(input.model ?? ''),
-        apiKey: String(input.apiKey ?? input.api_key ?? ''),
+        provider, baseUrl, model: String(input.model ?? ''), apiKey: String(input.apiKey ?? input.api_key ?? ''),
         timeoutMs: Math.max(1000, Math.min(120000, Number(input.timeoutMs ?? input.timeout_ms) || 30000)),
         retries: Math.max(0, Math.min(3, Number.isInteger(input.retries) ? input.retries : 1)),
         maxTokens: Math.max(32, Math.min(8192, Number(input.maxTokens ?? input.max_tokens) || 512)),
@@ -66,8 +63,7 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
                 const response = await fetchImpl(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: 'Bearer ' + provider.apiKey } : {}), ...headers },
-                    body: JSON.stringify(body),
-                    signal: controller.signal
+                    body: JSON.stringify(body), signal: controller.signal
                 });
                 const text = await response.text();
                 let data;
@@ -80,14 +76,12 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
                 }
                 return data;
             } catch (error) {
-                lastError = error;
-                const transient = error.name === 'AbortError' || error.name === 'TimeoutError' || error.status === undefined || TRANSIENT.has(error.status);
+                lastError = controller.signal.aborted ? new Error('Request timed out after ' + provider.timeoutMs + ' ms.') : error;
+                const transient = controller.signal.aborted || error.status === undefined || TRANSIENT.has(error.status);
                 if (attempt >= provider.retries || !transient) break;
                 const retryMs = Math.min(5000, Math.max(150, Number(error.retryAfter) * 1000 || (250 * (2 ** attempt))));
                 await sleep(retryMs);
-            } finally {
-                clearTimeout(timer);
-            }
+            } finally { clearTimeout(timer); }
         }
         throw new Error(safeError(lastError, provider), { cause: lastError });
     }
@@ -102,9 +96,8 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         if (!provider) return null;
         if (!Array.isArray(texts) || !texts.length) return [];
         if (provider.provider === 'gemini') {
-            const key = provider.apiKey;
-            if (!key) throw new Error('Gemini API key is required.');
-            const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':batchEmbedContents?key=' + encodeURIComponent(key);
+            if (!provider.apiKey) throw new Error('Gemini API key is required.');
+            const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':batchEmbedContents?key=' + encodeURIComponent(provider.apiKey);
             const data = await request(url, { ...provider, apiKey: '' }, { requests: texts.map(text => ({ model: 'models/' + provider.model, content: { parts: [{ text }] } })) });
             return (data.embeddings ?? []).map(item => item.values);
         }
@@ -124,12 +117,10 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
             if (!provider.apiKey) throw new Error('Gemini API key is required.');
             const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
             const data = await request(url, { ...provider, apiKey: '' }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens } });
-            text = data.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('');
+            text = data.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('');
         } else {
             const data = await request(openAiUrl(provider, 'chat/completions'), provider, {
-                model: provider.model,
-                temperature: provider.temperature,
-                max_tokens: provider.maxTokens,
+                model: provider.model, temperature: provider.temperature, max_tokens: provider.maxTokens,
                 response_format: { type: 'json_object' },
                 messages: [{ role: 'system', content: 'Return valid JSON only.' }, { role: 'user', content: prompt }]
             });
@@ -153,14 +144,37 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         return { connected: Boolean(result), provider: provider.provider, model: provider.model };
     }
 
+    async function listModels(task, override) {
+        const provider = resolve(task, override);
+        if (!provider) throw new Error('No provider is configured for ' + task + '.');
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), provider.timeoutMs);
+        try {
+            let url;
+            if (provider.provider === 'gemini') {
+                if (!provider.apiKey) throw new Error('Gemini API key is required.');
+                url = provider.baseUrl.replace(/\/+$/, '') + '/models?key=' + encodeURIComponent(provider.apiKey);
+            } else if (provider.provider === 'ollama') {
+                url = provider.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '') + '/api/tags';
+            } else url = openAiUrl(provider, 'models');
+            const response = await fetchImpl(url, { headers: provider.provider === 'gemini' ? {} : (provider.apiKey ? { Authorization: 'Bearer ' + provider.apiKey } : {}), signal: controller.signal });
+            if (!response.ok) throw new Error('Provider returned HTTP ' + response.status + '.');
+            const data = await response.json();
+            const models = provider.provider === 'ollama' ? (data.models ?? []).map(item => item.name)
+                : provider.provider === 'gemini' ? (data.models ?? []).map(item => String(item.name ?? '').replace(/^models\//, ''))
+                    : (data.data ?? []).map(item => item.id);
+            return { provider: provider.provider, models: models.filter(Boolean).sort() };
+        } catch (error) { throw new Error(safeError(error, provider), { cause: error }); }
+        finally { clearTimeout(timer); }
+    }
+
     function profileList() {
         return Object.entries(config.profiles ?? {}).map(([name, profile]) => ({
             name, provider: profile.provider ?? profile.type ?? 'openai-compatible',
             model: profile.model ?? '', hasApiKey: Boolean(profile.apiKey ?? profile.api_key)
         }));
     }
-
-    return { resolve, embedTexts, analyzeState, test, profileList, safeError };
+    return { resolve, embedTexts, analyzeState, test, listModels, profileList, safeError };
 }
 
 export function loadSemanticIndex(db, provider, model) {

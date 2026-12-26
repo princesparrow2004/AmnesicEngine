@@ -280,37 +280,35 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [ ] Add tests for slot stability, TTL lifecycle, hard-shift invalidation, deterministic budget replacement, asynchronous refresh scheduling, fallback on refresh failure, atomic writes, and stale-job races.
 - [ ] **Milestone gate:** assembly and scene-tracker regression tests pass; the hot path remains independent of slow/background analysis.
 
-### Milestone 4 — Local HTTP API and Thin SillyTavern Client Extension
-- [ ] Provide a local HTTP service exposing `/import`, `/retrieve`, `/state`, and `/health` endpoints.
-- [ ] Define and test request/response contracts, validation, error behavior, and service lifecycle for each endpoint.
-- [ ] Build a lightweight SillyTavern client extension that communicates with the standalone engine rather than embedding engine logic into the extension.
-- [ ] Inject formatted sticky retrieval slots at configurable SillyTavern depth, initially targeting In-Chat depth 3–4 after validating actual host prompt ordering.
-- [ ] Keep the extension disableable and ensure normal chat operation continues when the local service is unavailable.
-- [ ] Add API contract, integration, extension placement, stable-prefix, service-disconnection, and end-to-end regression tests.
+### Milestone 4 — Local HTTP REST Service and Thin SillyTavern Client Extension
+- [x] Implement the standalone `node:http` service in `src/server/`, with loopback binding by default and an explicit opt-in for remote binding.
+- [x] Expose JSON routes: `GET /health`, `POST /v1/import`, `POST /v1/retrieve`, `POST /v1/assemble`, `POST /v1/observe`, and `GET/POST /v1/state`.
+- [x] Add provider profile discovery and test/model routes without returning credentials.
+- [x] Add `npm start` CLI startup and graceful SIGINT/SIGTERM shutdown.
+- [x] Add optional OpenAI-compatible embedding and chat-completion adapters, Ollama-compatible routing, and Gemini REST support.
+- [x] Persist optional vectors in a separate schema-v5 derived table keyed by provider/model; do not duplicate or mutate archived source messages.
+- [x] Keep provider calls optional; no-provider operation retains archive, FTS5 retrieval, sticky assembly, and local scene-state heuristics.
+- [x] Build the thin extension in `extension/` with manifest, settings, client helpers, AMOLED styling, compact tabs/action strip, and centered dark result modal.
+- [x] Hook `CHAT_COMPLETION_PROMPT_READY` and `GENERATE_AFTER_DATA`; insert excerpts at configurable In-Chat depth using recent-message anchors.
+- [x] Skip injection on server offline, timeout, malformed responses, or missing text-completion anchors.
+- [x] Keep direct API keys in page memory only; keep server-profile secrets out of diagnostics, health output, extension settings, and chat/archive metadata.
+- [x] Add node:test coverage for HTTP lifecycle/routes, no-provider operation, timeout/offline fallback, credential redaction, schema migration, and prompt insertion.
+- [ ] Run the complete suite and verify CI on Node.js 22 and 24.
+- [ ] **Milestone gate:** HTTP, provider, security, extension-client, and regression tests pass on Node.js 22 and 24; SillyTavern prompt hooks are verified against supported host versions.
 
 #### UI design language — adapted from NexusMemory and Mnemos
-- [ ] Use an AMOLED-friendly near-black foundation with SillyTavern theme variables where available; retain readable contrast when the host theme changes.
-- [ ] Use cyan/blue as the primary interactive accent (NexusMemory's `#38bdf8` / `#176b83` family) and orange/amber for active, warning, and attention states; reserve red for errors/destructive actions.
-- [ ] Keep the settings surface compact and mobile-first: a short horizontally scrollable feature-tab row, a compact primary-action strip, and clearly grouped collapsible settings sections.
-- [ ] Put the most-used actions first; keep destructive/reset actions visually separated from routine actions and require confirmation for destructive operations.
-- [ ] Reuse the centered dark modal pattern: dim overlay, theme-aware dark panel, clear header/close affordance, independently scrollable body, and fixed/visible footer actions. Prevent white/default browser-style popup surfaces.
-- [ ] Use consistent field rows with labels and short help text; use responsive one/two-column grids only where they remain usable on narrow Android screens.
-- [ ] Keep status, connection, success, and error feedback inline near the relevant controls; do not rely solely on transient toasts.
-- [ ] Add responsive UI regression checks for narrow mobile widths, popup overflow/scrolling, focus/keyboard navigation, and theme-variable fallbacks.
+- [x] Use an AMOLED-friendly near-black foundation with theme-aware text, cyan/blue primary accents, and orange/amber attention states.
+- [x] Keep settings compact and mobile-first with horizontal feature tabs, a primary action strip, and grouped collapsible sections.
+- [x] Use a centered dark modal with a dim overlay, clear close affordance, independently scrollable content, and mobile sizing.
+- [ ] Verify visual layout, focus behavior, and popup scrolling in an actual narrow-screen SillyTavern session.
 
-#### Network and model configuration — adapted from Mnemos connection settings and NexusMemory routing
-- [ ] Keep AmnesicEngine provider-independent: network settings are adapters for optional embedding generation and optional rich scene-state analysis, never a dependency of core lexical retrieval or archive access.
-- [ ] Provide separate task routing for Embeddings and Scene Analysis, with an option to reuse one connection profile; neither task may silently take over SillyTavern's main roleplay connection.
-- [ ] Support SillyTavern Connection Profiles when the host exposes a supported API, while retaining direct configuration so the standalone engine remains usable without SillyTavern.
-- [ ] Provide direct provider modes for OpenAI-compatible endpoints, Gemini REST, and local Ollama; keep provider-specific request formatting behind replaceable adapters.
-- [ ] Expose endpoint/base URL, model selection, API key (masked input), request timeout, generation/embedding limits, and provider-supported reasoning/sampling controls only where applicable.
-- [ ] Include Test Connection and, for Ollama, Refresh Models actions with clear success/failure diagnostics.
-- [ ] Adopt Mnemos-style explicit timeout and retry behavior: bounded timeout, retry only transient failures (for example 429/5xx/network interruptions), honor Retry-After where supplied, and never create duplicate background jobs after timeout.
-- [ ] Keep credentials out of chat metadata, logs, exported conversation archives, and browser/extension plaintext settings. Prefer host-managed secrets or server-side environment/config storage; redact credentials from diagnostics.
-- [ ] Make connection settings optional. If no embedding provider is configured, lexical/metadata retrieval still works; if scene analysis is unavailable, cached/local scene state remains usable.
-- [ ] Add tests for each provider adapter, profile resolution, credential redaction, timeout/cancellation, retry classification/backoff, connection-test failures, and operation without any provider configured.
+#### Network and model configuration
+- [x] Keep provider configuration optional and separate Embeddings from Scene Analysis task routing.
+- [x] Support named server-side Connection Profiles, direct provider request configuration, OpenAI-compatible endpoints, Gemini REST, and local Ollama.
+- [x] Expose endpoint, model, masked API key, timeout, bounded retry, provider test, and model discovery controls.
+- [x] Redact credentials and avoid storing direct API keys in browser settings or archive data.
+- [ ] Verify provider interoperability against live OpenAI-compatible, Gemini, and Ollama endpoints.
 
-- [ ] **Milestone gate:** API, UI, connection-adapter, security, and SillyTavern integration tests pass; standalone engine operation remains independent of the client extension and every LLM provider.
 ### Cross-Milestone Delivery Rules
 - [ ] Every milestone includes its regression tests in the same delivery; do not defer tests to a later milestone.
 - [ ] Do not start the next milestone until the current milestone's tests pass.

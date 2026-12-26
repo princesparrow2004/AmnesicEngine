@@ -48,17 +48,21 @@ function requireString(value, name) {
 async function importPayload(db, payload) {
     let jsonl;
     if (typeof payload.jsonl === 'string') jsonl = payload.jsonl;
-    else if (Array.isArray(payload.messages)) jsonl = payload.messages.map(message => JSON.stringify({
-        conversation_id: message.conversation_id ?? message.conversationId ?? payload.conversationId,
-        message_id: message.message_id ?? message.messageId ?? message.id,
-        sequence: message.sequence ?? message.turn_index ?? message.order,
-        speaker: message.speaker ?? message.role ?? message.name,
-        content: message.content ?? message.text,
-        timestamp: message.timestamp ?? null,
-        metadata: message.metadata ?? {},
-        conversation_metadata: payload.conversationMetadata ?? {}
-    })).join('\n');
-    else throw Object.assign(new Error('Provide a jsonl string or a messages array.'), { status: 400 });
+    else if (Array.isArray(payload.messages)) {
+        const conversationId = payload.conversationId ?? payload.messages[0]?.conversation_id ?? payload.messages[0]?.conversationId;
+        const existing = conversationId ? db.prepare('SELECT metadata_json FROM conversations WHERE id=?').get(conversationId) : null;
+        const conversationMetadata = payload.conversationMetadata ?? (existing ? JSON.parse(existing.metadata_json) : {});
+        jsonl = payload.messages.map(message => JSON.stringify({
+            conversation_id: message.conversation_id ?? message.conversationId ?? conversationId,
+            message_id: message.message_id ?? message.messageId ?? message.id,
+            sequence: message.sequence ?? message.turn_index ?? message.order,
+            speaker: message.speaker ?? message.role ?? message.name,
+            content: message.content ?? message.text,
+            timestamp: message.timestamp ?? null,
+            metadata: message.metadata ?? {},
+            conversation_metadata: conversationMetadata
+        })).join('\\n');
+    } else throw Object.assign(new Error('Provide a jsonl string or a messages array.'), { status: 400 });
 
     const dir = await mkdtemp(join(tmpdir(), 'amnesic-http-'));
     const filename = join(dir, 'import.jsonl');
@@ -156,7 +160,7 @@ export function createAmnesicServer({
                 return json(res, 200, { ok: true, service: 'AmnesicEngine', database: 'ready', providers: adapters.profileList().map(({ name, provider, model }) => ({ name, provider, model })) }, cors);
             }
             if (req.method === 'GET' && url.pathname === '/v1/providers') {
-                return json(res, 200, { profiles: adapters.profileList(), tasks: providerConfig.tasks ?? {} }, cors);
+                const tasks = Object.fromEntries(Object.entries(providerConfig.tasks ?? {}).map(([key, value]) => [key, typeof value === 'string' ? value : { provider: value.provider ?? value.type ?? 'openai-compatible', model: value.model ?? '' }]));\n                return json(res, 200, { profiles: adapters.profileList(), tasks }, cors);
             }
             if (req.method === 'GET' && url.pathname === '/v1/state') {
                 const conversationId = requireString(url.searchParams.get('conversationId'), 'conversationId');
@@ -174,7 +178,7 @@ export function createAmnesicServer({
                 return json(res, 200, { ...result, embeddings }, cors);
             }
 
-            if (url.pathname === '/v1/providers/test') {
+            if (url.pathname === '/v1/providers/models') {\n                const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';\n                try { return json(res, 200, await adapters.listModels(task, body.provider), cors); }\n                catch (error) { return json(res, 502, { error: error.message }, cors); }\n            }\n\n            if (url.pathname === '/v1/providers/test') {
                 const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';
                 try { return json(res, 200, await adapters.test(task, body.provider), cors); }
                 catch (error) { return json(res, 502, { connected: false, error: error.message }, cors); }

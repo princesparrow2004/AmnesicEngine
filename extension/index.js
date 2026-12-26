@@ -89,25 +89,24 @@ async function getInjection(ctx) {
     })();
     return lastResultPromise;
 }
-function onChatPromptReady(eventData) {
+async function onChatPromptReady(eventData) {
     const ctx = SillyTavern.getContext();
     if (eventData?.dryRun || !Array.isArray(eventData?.chat)) return;
-    void getInjection(ctx).then(content => {
-        if (!content || !Array.isArray(eventData.chat)) return;
-        const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
-        eventData.chat.splice(Math.max(0, eventData.chat.length - depth), 0, { role: 'system', content });
-    });
+    const content = await getInjection(ctx);
+    if (!content || !Array.isArray(eventData.chat)) return;
+    const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
+    eventData.chat.splice(Math.max(0, eventData.chat.length - depth), 0, { role: 'system', content });
 }
-function onGenerateAfterData(generateData, dryRun) {
+async function onGenerateAfterData(generateData, dryRun) {
     const ctx = SillyTavern.getContext();
     if (dryRun || !generateData || typeof generateData.prompt !== 'string') return;
-    void getInjection(ctx).then(content => {
-        if (!content || typeof generateData.prompt !== 'string') return;
-        const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
-        const updated = insertPromptAtDepth(generateData.prompt, ctx.chat ?? [], depth, content);
-        if (updated !== generateData.prompt) generateData.prompt = updated;
-    });
+    const content = await getInjection(ctx);
+    if (!content || typeof generateData.prompt !== 'string') return;
+    const depth = Math.max(1, Math.min(20, Number(settings().depth) || 3));
+    const updated = insertPromptAtDepth(generateData.prompt, ctx.chat ?? [], depth, content);
+    if (updated !== generateData.prompt) generateData.prompt = updated;
 }
+
 async function importCurrentChat() {
     const ctx = SillyTavern.getContext(), messages = snapshot(ctx);
     if (!messages.length) return showModal('Import Chat', 'No chat messages found.');
@@ -177,7 +176,7 @@ async function onActivate() {
     root.querySelector('#ae-refresh-status').addEventListener('click', () => void testServer());
     root.querySelector('#ae-test-embedding').addEventListener('click', () => void testProvider('embeddings'));
     root.querySelector('#ae-test-scene').addEventListener('click', () => void testProvider('sceneAnalysis'));
-    root.querySelector('#ae-refresh-models').addEventListener('click', () => showModal('Models', 'Configure an Ollama model in the server provider profile.'));
+    root.querySelector('#ae-refresh-models').addEventListener('click', async () => {\n        const config = providerConfig('embeddings');\n        if (!config) return showModal('Models', 'Select a provider profile or enter a model endpoint.');\n        const result = await requestEngine(settings().serverUrl, '/v1/providers/models', { task: 'embeddings', provider: config }, settings().timeoutMs);\n        showModal('Available Models', result.ok ? (result.data.models ?? []).join('\\n') : result.error);\n    });
     root.querySelector('#ae-clear-keys').addEventListener('click', () => {
         runtimeKeys.embeddings = ''; runtimeKeys.sceneAnalysis = '';
         root.querySelector('#ae-embedding-key').value = ''; root.querySelector('#ae-scene-key').value = '';
