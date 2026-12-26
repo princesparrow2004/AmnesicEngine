@@ -80,7 +80,8 @@ function snapshot(ctx, limit = Infinity) {
 async function trimPromptIfArchived(promptMessages, ctx) {
     const s = settings(), chat = Array.isArray(ctx.chat) ? ctx.chat : [];
     if (!s.enabled || !s.trimArchivedContext || !Array.isArray(promptMessages) || !chat.length) return { removed: 0 };
-    const keep = Math.max(0, Math.min(500, Number(s.recentMessageCount) || 40));
+    const configuredKeep = Number(s.recentMessageCount);
+    const keep = Math.max(0, Math.min(500, Number.isFinite(configuredKeep) ? configuredKeep : 40));
     const cutoff = Math.max(0, chat.length - keep);
     if (!cutoff) return { removed: 0 };
     const candidates = buildMessageSnapshot(chat.slice(0, cutoff), currentConversation(ctx));
