@@ -9,6 +9,7 @@
   },
   "scripts": {
     "test": "node --test",
-    "test:watch": "node --test --watch"
+    "test:watch": "node --test --watch",
+    "start": "node src/server/cli.js"
   }
 }

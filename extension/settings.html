@@ -1,0 +1,53 @@
+<div id="amnesic-engine-settings" class="amnesic-engine">
+  <div class="ae-tabs" role="tablist">
+    <button class="ae-tab active" data-tab="general" data-i18n="General">General</button>
+    <button class="ae-tab" data-tab="providers" data-i18n="Providers">Providers</button>
+    <button class="ae-tab" data-tab="diagnostics" data-i18n="Diagnostics">Diagnostics</button>
+  </div>
+  <section class="ae-panel active" data-panel="general">
+    <div class="ae-actions">
+      <button id="ae-import-chat" class="ae-primary" data-i18n="Import Chat">Import Chat</button>
+      <button id="ae-test-server" data-i18n="Test Connection">Test Connection</button>
+      <label class="ae-toggle"><input id="ae-enabled" type="checkbox" checked> <span data-i18n="Enabled">Enabled</span></label>
+    </div>
+    <details open><summary data-i18n="Engine">Engine</summary>
+      <div class="ae-grid">
+        <label>Server URL<input id="ae-server-url" type="url" value="http://127.0.0.1:4317"></label>
+        <label>Request timeout (ms)<input id="ae-timeout" type="number" min="250" max="10000" step="250" value="1800"></label>
+        <label>In-Chat depth<input id="ae-depth" type="number" min="1" max="20" value="3"></label>
+        <label>Context window<input id="ae-window" type="number" min="3" max="15" value="5"></label>
+      </div>
+    </details>
+    <p id="ae-status" class="ae-status" role="status" data-i18n="Disconnected">Disconnected</p>
+  </section>
+  <section class="ae-panel" data-panel="providers">
+    <details open><summary data-i18n="Embeddings">Embeddings</summary>
+      <div class="ae-grid">
+        <label>Connection Profile<select id="ae-embedding-profile"><option value="">Server default</option></select></label>
+        <label>Provider<select id="ae-embedding-provider"><option value="openai-compatible">OpenAI-compatible</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option></select></label>
+        <label>Base URL<input id="ae-embedding-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label>Model<input id="ae-embedding-model" type="text" placeholder="Embedding model"></label>
+        <label class="ae-wide">API Key<input id="ae-embedding-key" type="password" autocomplete="off" placeholder="Not saved"></label>
+      </div>
+      <div class="ae-actions"><button id="ae-test-embedding">Test Embeddings</button><button id="ae-refresh-models">Refresh Models</button></div>
+    </details>
+    <details><summary data-i18n="Scene Analysis">Scene Analysis</summary>
+      <div class="ae-grid">
+        <label>Connection Profile<select id="ae-scene-profile"><option value="">Server default</option></select></label>
+        <label>Provider<select id="ae-scene-provider"><option value="openai-compatible">OpenAI-compatible</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option></select></label>
+        <label>Base URL<input id="ae-scene-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label>Model<input id="ae-scene-model" type="text" placeholder="Chat model"></label>
+        <label class="ae-wide">API Key<input id="ae-scene-key" type="password" autocomplete="off" placeholder="Not saved"></label>
+      </div>
+      <div class="ae-actions"><button id="ae-test-scene">Test Analysis</button></div>
+    </details>
+    <p class="ae-note">Direct API keys are held in page memory and cleared on reload. Server profiles use AMNESIC_PROVIDER_CONFIG.</p>
+  </section>
+  <section class="ae-panel" data-panel="diagnostics">
+    <div class="ae-actions"><button id="ae-refresh-status">Refresh Status</button><button id="ae-clear-keys" class="ae-warning">Clear Keys</button></div>
+    <pre class="ae-diagnostics">No diagnostics.</pre>
+  </section>
+  <div class="ae-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ae-modal-title">
+    <div class="ae-modal-card"><header><strong class="ae-modal-title" id="ae-modal-title">Engine</strong><button class="ae-modal-close" aria-label="Close">×</button></header><pre class="ae-modal-body"></pre></div>
+  </div>
+</div>

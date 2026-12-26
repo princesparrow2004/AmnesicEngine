@@ -1,0 +1,258 @@
+import { createServer as createHttpServer } from 'node:http';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../db/database.js';
+import { importJsonl } from '../archive/import-jsonl.js';
+import { retrieve } from '../retrieval/index.js';
+import { buildContextWindows } from '../retrieval/windows.js';
+import { assembleStickySlots } from '../assembly/sticky-slots.js';
+import { createSceneStateTracker, deriveLocalSceneSignals } from '../scene/state-tracker.js';
+import { createProviderAdapters, loadProviderConfig, loadSemanticIndex, storeEmbeddings } from './providers.js';
+
+const MAX_BODY = 25 * 1024 * 1024;
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+
+function json(res, status, value, cors = {}) {
+    res.writeHead(status, { ...JSON_HEADERS, ...cors });
+    res.end(JSON.stringify(value));
+}
+
+function allowedOrigin(origin, extra = []) {
+    if (!origin) return null;
+    try {
+        const url = new URL(origin);
+        if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || extra.includes(origin)) return origin;
+    } catch {}
+    return null;
+}
+
+async function readBody(req) {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of req) {
+        size += chunk.length;
+        if (size > MAX_BODY) throw Object.assign(new Error('Request body exceeds 25 MB.'), { status: 413 });
+        chunks.push(chunk);
+    }
+    if (!chunks.length) return {};
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { throw Object.assign(new Error('Request body must be valid JSON.'), { status: 400 }); }
+}
+
+function requireString(value, name) {
+    if (typeof value !== 'string' || !value.trim()) throw Object.assign(new Error(name + ' is required.'), { status: 400 });
+    return value.trim();
+}
+
+async function importPayload(db, payload) {
+    let jsonl;
+    if (typeof payload.jsonl === 'string') jsonl = payload.jsonl;
+    else if (Array.isArray(payload.messages)) jsonl = payload.messages.map(message => JSON.stringify({
+        conversation_id: message.conversation_id ?? message.conversationId ?? payload.conversationId,
+        message_id: message.message_id ?? message.messageId ?? message.id,
+        sequence: message.sequence ?? message.turn_index ?? message.order,
+        speaker: message.speaker ?? message.role ?? message.name,
+        content: message.content ?? message.text,
+        timestamp: message.timestamp ?? null,
+        metadata: message.metadata ?? {},
+        conversation_metadata: payload.conversationMetadata ?? {}
+    })).join('\n');
+    else throw Object.assign(new Error('Provide a jsonl string or a messages array.'), { status: 400 });
+
+    const dir = await mkdtemp(join(tmpdir(), 'amnesic-http-'));
+    const filename = join(dir, 'import.jsonl');
+    try {
+        await writeFile(filename, jsonl, 'utf8');
+        return await importJsonl(db, filename);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+function providerIdentity(provider) {
+    return provider.provider + '@' + provider.baseUrl;
+}
+
+async function embedMissing(db, adapters, override, conversationId = null, batchSize = 32) {
+    const provider = adapters.resolve('embeddings', override);
+    if (!provider) return { embedded: 0, remaining: 0, configured: false };
+    const identity = providerIdentity(provider);
+    const sql = 'SELECT m.conversation_id,m.source_message_id,m.speaker,m.content FROM messages m LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '') + ' ORDER BY m.conversation_id,m.sequence LIMIT ?';
+    const args = conversationId ? [identity, provider.model, conversationId, batchSize] : [identity, provider.model, batchSize];
+    const rows = db.prepare(sql).all(...args);
+    if (!rows.length) return { embedded: 0, remaining: 0, configured: true, provider: provider.provider, model: provider.model };
+    const vectors = await adapters.embedTexts(rows.map(row => row.speaker + ': ' + row.content), override);
+    storeEmbeddings(db, { provider: identity, model: provider.model, rows, vectors });
+    const remaining = db.prepare('SELECT COUNT(*) AS count FROM messages m LEFT JOIN message_embeddings e ON e.conversation_id=m.conversation_id AND e.source_message_id=m.source_message_id AND e.provider=? AND e.model=? WHERE e.source_message_id IS NULL' + (conversationId ? ' AND m.conversation_id=?' : '')).get(...(conversationId ? [identity, provider.model, conversationId] : [identity, provider.model])).count;
+    return { embedded: rows.length, remaining, configured: true, provider: provider.provider, model: provider.model };
+}
+
+async function semanticContext(db, adapters, query, override, filters) {
+    if (!query) return { queryVector: null, semanticIndex: null, embeddingError: null };
+    let provider;
+    try { provider = adapters.resolve('embeddings', override); }
+    catch (error) { return { queryVector: null, semanticIndex: null, embeddingError: error.message }; }
+    if (!provider) return { queryVector: null, semanticIndex: null, embeddingError: null };
+    try {
+        const vectors = await adapters.embedTexts([query], override);
+        const queryVector = vectors?.[0];
+        if (!Array.isArray(queryVector) || !queryVector.length) throw new Error('Embedding provider returned no vector.');
+        const index = loadSemanticIndex(db, providerIdentity(provider), provider.model);
+        return { queryVector, semanticIndex: index, embeddingError: null };
+    } catch (error) { return { queryVector: null, semanticIndex: null, embeddingError: error.message }; }
+}
+
+function anchorCandidates(db, conversationId, anchorIds, windowSize = 5) {
+    if (!Array.isArray(anchorIds) || !anchorIds.length) return [];
+    const rows = [];
+    const query = db.prepare('SELECT conversation_id,source_message_id,sequence FROM messages WHERE conversation_id=? AND source_message_id=?');
+    for (const id of anchorIds.slice(0, 100)) {
+        if (typeof id !== 'string') continue;
+        const row = query.get(conversationId, id);
+        if (row) rows.push(row);
+    }
+    return buildContextWindows(db, rows, { windowSize });
+}
+
+export function createAmnesicServer({
+    db = null,
+    databasePath = process.env.AMNESIC_DB_PATH ?? './data/amnesic-engine.sqlite',
+    host = process.env.AMNESIC_HOST ?? '127.0.0.1',
+    port = Number(process.env.AMNESIC_PORT ?? 4317),
+    providerConfig = loadProviderConfig(),
+    fetchImpl = globalThis.fetch,
+    corsOrigins = (process.env.AMNESIC_CORS_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean),
+    logger = console
+} = {}) {
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && process.env.AMNESIC_ALLOW_REMOTE !== '1') {
+        throw new Error('Remote binding is disabled. Set AMNESIC_ALLOW_REMOTE=1 to bind beyond loopback.');
+    }
+    const opened = db ? null : openDatabase(databasePath);
+    const database = db ?? opened.db;
+    const adapters = createProviderAdapters({ config: providerConfig, fetchImpl });
+    const sceneOverrides = new Map();
+    const tracker = createSceneStateTracker({
+        db: database,
+        analyzeState: async input => {
+            const result = await adapters.analyzeState(input, sceneOverrides.get(input.conversationId));
+            return result ?? { state: input.localSignals, confidence: 0.45, provenance: { source: 'local-heuristics', inferred: true } };
+        }
+    });
+
+    async function handle(req, res) {
+        const origin = req.headers.origin;
+        const allowed = allowedOrigin(origin, corsOrigins);
+        const cors = allowed ? { 'Access-Control-Allow-Origin': allowed, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', Vary: 'Origin' } : {};
+        if (origin && !allowed) return json(res, 403, { error: 'Origin is not allowed.' });
+        if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+
+        const hostHeader = String(req.headers.host ?? '').split(':')[0].replace(/^\[|\]$/g, '');
+        if (!['127.0.0.1', 'localhost', '::1'].includes(hostHeader) && process.env.AMNESIC_ALLOW_REMOTE !== '1') {
+            return json(res, 403, { error: 'Host header is not allowed.' }, cors);
+        }
+
+        const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        try {
+            if (req.method === 'GET' && url.pathname === '/health') {
+                return json(res, 200, { ok: true, service: 'AmnesicEngine', database: 'ready', providers: adapters.profileList().map(({ name, provider, model }) => ({ name, provider, model })) }, cors);
+            }
+            if (req.method === 'GET' && url.pathname === '/v1/providers') {
+                return json(res, 200, { profiles: adapters.profileList(), tasks: providerConfig.tasks ?? {} }, cors);
+            }
+            if (req.method === 'GET' && url.pathname === '/v1/state') {
+                const conversationId = requireString(url.searchParams.get('conversationId'), 'conversationId');
+                return json(res, 200, tracker.getState(conversationId), cors);
+            }
+
+            if (req.method !== 'POST') return json(res, 404, { error: 'Route not found.' }, cors);
+            const body = await readBody(req);
+
+            if (url.pathname === '/v1/import') {
+                const result = await importPayload(database, body);
+                let embeddings = { configured: false, embedded: 0, remaining: 0 };
+                try { embeddings = await embedMissing(database, adapters, body.providers?.embeddings); }
+                catch (error) { embeddings = { configured: true, error: error.message }; }
+                return json(res, 200, { ...result, embeddings }, cors);
+            }
+
+            if (url.pathname === '/v1/providers/test') {
+                const task = body.task === 'sceneAnalysis' ? 'sceneAnalysis' : 'embeddings';
+                try { return json(res, 200, await adapters.test(task, body.provider), cors); }
+                catch (error) { return json(res, 502, { connected: false, error: error.message }, cors); }
+            }
+
+            if (url.pathname === '/v1/retrieve' || url.pathname === '/v1/observe') {
+                const conversationId = requireString(body.conversationId, 'conversationId');
+                let scene = null;
+                if (url.pathname === '/v1/observe') {
+                    if (Array.isArray(body.messages) && body.messages.length) {
+                        await importPayload(database, { conversationId, messages: body.messages });
+                        void embedMissing(database, adapters, body.providers?.embeddings, conversationId).catch(error => logger.warn?.('[AmnesicEngine] Background embedding failed:', adapters.safeError(error, { apiKey: '' })));
+                    }
+                    const turn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
+                    sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
+                    const recent = Array.isArray(body.messages) ? body.messages.slice(-10) : [];
+                    scene = tracker.observe({ conversationId, turn, messages: recent });
+                }
+                const query = typeof body.query === 'string' ? body.query.trim() : '';
+                const filters = { ...(body.filters ?? {}), conversationId };
+                const semantic = await semanticContext(database, adapters, query, body.providers?.embeddings, filters);
+                const result = query ? await retrieve(database, {
+                    query, queryVector: semantic.queryVector, semanticIndex: semantic.semanticIndex,
+                    filters, limit: body.limit ?? 20, windowSize: body.windowSize ?? 5
+                }) : { query: '', rankedHits: [], windows: [], diagnostics: { layerA: 0, semantic: 0, windowCount: 0 } };
+                let candidates = result.windows;
+                if (!candidates.length && Array.isArray(body.anchorMessageIds)) candidates = anchorCandidates(database, conversationId, body.anchorMessageIds, body.windowSize ?? 5);
+                const generationTurn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
+                const assembly = assembleStickySlots(database, {
+                    conversationId, candidates, generationTurn, sceneKey: body.sceneKey ?? null,
+                    hardShift: Boolean(body.hardShift), options: body.assemblyOptions ?? {}
+                });
+                return json(res, 200, {
+                    conversationId, retrieval: { rankedHits: result.rankedHits, diagnostics: { ...result.diagnostics, embeddingError: semantic.embeddingError } },
+                    assembly, scene
+                }, cors);
+            }
+
+            if (url.pathname === '/v1/assemble') {
+                const conversationId = requireString(body.conversationId, 'conversationId');
+                const candidates = anchorCandidates(database, conversationId, body.anchorMessageIds ?? [], body.windowSize ?? 5);
+                const generationTurn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : 0;
+                const assembly = assembleStickySlots(database, {
+                    conversationId, candidates, generationTurn, sceneKey: body.sceneKey ?? null,
+                    hardShift: Boolean(body.hardShift), options: body.assemblyOptions ?? {}
+                });
+                return json(res, 200, { assembly }, cors);
+            }
+
+            if (url.pathname === '/v1/state') {
+                const conversationId = requireString(body.conversationId, 'conversationId');
+                if (Array.isArray(body.messages) && body.messages.length) {
+                    await importPayload(database, { conversationId, messages: body.messages });
+                }
+                const turn = Number.isSafeInteger(body.turn) && body.turn >= 0 ? body.turn : 0;
+                sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
+                const result = tracker.observe({ conversationId, turn, messages: body.messages ?? [] });
+                return json(res, 200, { ...result, cached: tracker.getState(conversationId) }, cors);
+            }
+
+            return json(res, 404, { error: 'Route not found.' }, cors);
+        } catch (error) {
+            const status = error.status ?? (/already exists|conflicting re-import|sequence .* already assigned/.test(error.message) ? 409 : /required|must be|invalid|expected|exceeds/.test(error.message) ? 400 : 500);
+            logger.error?.('[AmnesicEngine] Request failed:', String(error.message).slice(0, 300));
+            return json(res, status, { error: String(error.message ?? 'Internal server error.').slice(0, 500) }, cors);
+        }
+    }
+
+    const server = createHttpServer((req, res) => { void handle(req, res); });
+    return {
+        server, db: database, adapters, host, port,
+        listen: () => new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(port, host, () => { server.removeListener('error', reject); resolve(server.address()); });
+        }),
+        close: async () => {
+            if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+            if (opened) database.close();
+        }
+    };
+}

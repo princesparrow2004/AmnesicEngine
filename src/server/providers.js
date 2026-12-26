@@ -1,0 +1,190 @@
+import { InMemoryCosineIndex } from '../retrieval/cosine.js';
+
+const TRANSIENT = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export function loadProviderConfig(env = process.env) {
+    if (!env.AMNESIC_PROVIDER_CONFIG) return { profiles: {}, tasks: {} };
+    let parsed;
+    try { parsed = JSON.parse(env.AMNESIC_PROVIDER_CONFIG); }
+    catch (error) { throw new Error('AMNESIC_PROVIDER_CONFIG must contain valid JSON.', { cause: error }); }
+    return { profiles: parsed.profiles ?? {}, tasks: parsed.tasks ?? {} };
+}
+
+function normalizeProvider(input = {}) {
+    const provider = String(input.provider ?? input.type ?? 'openai-compatible').toLowerCase();
+    const baseUrl = String(input.baseUrl ?? input.base_url ?? (provider === 'ollama' ? 'http://127.0.0.1:11434/v1' : 'https://api.openai.com/v1')).replace(/\/+$/, '');
+    return {
+        provider,
+        baseUrl,
+        model: String(input.model ?? ''),
+        apiKey: String(input.apiKey ?? input.api_key ?? ''),
+        timeoutMs: Math.max(1000, Math.min(120000, Number(input.timeoutMs ?? input.timeout_ms) || 30000)),
+        retries: Math.max(0, Math.min(3, Number.isInteger(input.retries) ? input.retries : 1)),
+        maxTokens: Math.max(32, Math.min(8192, Number(input.maxTokens ?? input.max_tokens) || 512)),
+        temperature: Number.isFinite(input.temperature) ? input.temperature : 0.2,
+        profileName: input.profileName ?? null
+    };
+}
+
+export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, fetchImpl = globalThis.fetch } = {}) {
+    function resolve(task, override) {
+        let value = override;
+        if (typeof value === 'string') value = { profile: value };
+        if (value?.profile) {
+            const profile = config.profiles?.[value.profile];
+            if (!profile) throw new Error('Provider profile "' + value.profile + '" is not configured on the server.');
+            value = { ...profile, profileName: value.profile };
+        } else if (!value) {
+            const taskProfile = config.tasks?.[task];
+            if (typeof taskProfile === 'string') {
+                const profile = config.profiles?.[taskProfile];
+                if (!profile) throw new Error('Provider profile "' + taskProfile + '" is not configured on the server.');
+                value = { ...profile, profileName: taskProfile };
+            } else if (taskProfile && typeof taskProfile === 'object') value = taskProfile;
+        }
+        if (!value) return null;
+        const normalized = normalizeProvider(value);
+        if (!normalized.model) throw new Error('A model is required for the ' + task + ' provider.');
+        if (!['openai-compatible', 'openai', 'ollama', 'gemini'].includes(normalized.provider)) throw new Error('Unsupported provider: ' + normalized.provider);
+        return normalized;
+    }
+
+    function safeError(error, provider) {
+        let message = String(error?.message ?? error ?? 'Provider request failed.');
+        if (provider?.apiKey) message = message.split(provider.apiKey).join('[REDACTED]');
+        message = message.replace(/([?&]key=)[^&\s]+/gi, '$1[REDACTED]').replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [REDACTED]');
+        return message.slice(0, 500);
+    }
+
+    async function request(url, provider, body, headers = {}) {
+        let lastError;
+        for (let attempt = 0; attempt <= provider.retries; attempt++) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(new Error('Request timed out after ' + provider.timeoutMs + ' ms.')), provider.timeoutMs);
+            try {
+                const response = await fetchImpl(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...(provider.apiKey ? { Authorization: 'Bearer ' + provider.apiKey } : {}), ...headers },
+                    body: JSON.stringify(body),
+                    signal: controller.signal
+                });
+                const text = await response.text();
+                let data;
+                try { data = text ? JSON.parse(text) : {}; } catch { data = {}; }
+                if (!response.ok) {
+                    const error = new Error('Provider returned HTTP ' + response.status + (data.error?.message ? ': ' + data.error.message : ''));
+                    error.status = response.status;
+                    error.retryAfter = response.headers.get('retry-after');
+                    throw error;
+                }
+                return data;
+            } catch (error) {
+                lastError = error;
+                const transient = error.name === 'AbortError' || error.name === 'TimeoutError' || error.status === undefined || TRANSIENT.has(error.status);
+                if (attempt >= provider.retries || !transient) break;
+                const retryMs = Math.min(5000, Math.max(150, Number(error.retryAfter) * 1000 || (250 * (2 ** attempt))));
+                await sleep(retryMs);
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+        throw new Error(safeError(lastError, provider), { cause: lastError });
+    }
+
+    function openAiUrl(provider, path) {
+        const base = provider.baseUrl.replace(/\/+$/, '');
+        return (base.endsWith('/v1') ? base : base + '/v1') + '/' + path;
+    }
+
+    async function embedTexts(texts, override) {
+        const provider = resolve('embeddings', override);
+        if (!provider) return null;
+        if (!Array.isArray(texts) || !texts.length) return [];
+        if (provider.provider === 'gemini') {
+            const key = provider.apiKey;
+            if (!key) throw new Error('Gemini API key is required.');
+            const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':batchEmbedContents?key=' + encodeURIComponent(key);
+            const data = await request(url, { ...provider, apiKey: '' }, { requests: texts.map(text => ({ model: 'models/' + provider.model, content: { parts: [{ text }] } })) });
+            return (data.embeddings ?? []).map(item => item.values);
+        }
+        const data = await request(openAiUrl(provider, 'embeddings'), provider, { model: provider.model, input: texts });
+        return (data.data ?? []).sort((a, b) => a.index - b.index).map(item => item.embedding);
+    }
+
+    async function analyzeState(input, override) {
+        const provider = resolve('sceneAnalysis', override);
+        if (!provider) return null;
+        const prompt = [
+            'Analyze this roleplay scene state. Return one JSON object with active_participants, current_tension, unresolved_threads, and emotional_register. Keep interpretations concise and mark uncertainty in the state itself. Do not invent dialogue.',
+            JSON.stringify({ previousState: input.previousState, localSignals: input.localSignals, recentMessages: input.messages.map(m => ({ speaker: m.speaker, content: m.content, sequence: m.sequence })) })
+        ].join('\n\n');
+        let text;
+        if (provider.provider === 'gemini') {
+            if (!provider.apiKey) throw new Error('Gemini API key is required.');
+            const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
+            const data = await request(url, { ...provider, apiKey: '' }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens } });
+            text = data.candidates?.[0]?.content?.parts?.map(p => p.text ?? '').join('');
+        } else {
+            const data = await request(openAiUrl(provider, 'chat/completions'), provider, {
+                model: provider.model,
+                temperature: provider.temperature,
+                max_tokens: provider.maxTokens,
+                response_format: { type: 'json_object' },
+                messages: [{ role: 'system', content: 'Return valid JSON only.' }, { role: 'user', content: prompt }]
+            });
+            text = data.choices?.[0]?.message?.content;
+        }
+        if (typeof text !== 'string') throw new Error('Scene analysis provider returned no text.');
+        const match = text.match(/\{[\s\S]*\}/);
+        if (!match) throw new Error('Scene analysis provider returned invalid JSON.');
+        return { state: JSON.parse(match[0]), confidence: 0.65, provenance: { source: provider.provider, model: provider.model, inferred: true } };
+    }
+
+    async function test(task, override) {
+        const provider = resolve(task, override);
+        if (!provider) throw new Error('No provider is configured for ' + task + '.');
+        if (task === 'embeddings') {
+            const vectors = await embedTexts(['AmnesicEngine connection test.'], override);
+            if (!Array.isArray(vectors?.[0]) || !vectors[0].length) throw new Error('Provider returned no embedding vector.');
+            return { connected: true, provider: provider.provider, model: provider.model, dimensions: vectors[0].length };
+        }
+        const result = await analyzeState({ previousState: {}, localSignals: {}, messages: [] }, override);
+        return { connected: Boolean(result), provider: provider.provider, model: provider.model };
+    }
+
+    function profileList() {
+        return Object.entries(config.profiles ?? {}).map(([name, profile]) => ({
+            name, provider: profile.provider ?? profile.type ?? 'openai-compatible',
+            model: profile.model ?? '', hasApiKey: Boolean(profile.apiKey ?? profile.api_key)
+        }));
+    }
+
+    return { resolve, embedTexts, analyzeState, test, profileList, safeError };
+}
+
+export function loadSemanticIndex(db, provider, model) {
+    const index = new InMemoryCosineIndex();
+    if (!provider || !model) return index;
+    const rows = db.prepare('SELECT e.conversation_id,e.source_message_id,m.sequence,m.speaker,m.metadata_json,e.vector_json FROM message_embeddings e JOIN messages m ON m.conversation_id=e.conversation_id AND m.source_message_id=e.source_message_id WHERE e.provider=? AND e.model=?').all(provider, model);
+    for (const row of rows) {
+        const metadata = JSON.parse(row.metadata_json);
+        const participants = Array.isArray(metadata.participants) ? metadata.participants.map(String) : [];
+        try { index.add({ conversationId: row.conversation_id, messageId: row.source_message_id, sequence: row.sequence, speaker: row.speaker, participants, vector: JSON.parse(row.vector_json) }); } catch {}
+    }
+    return index;
+}
+
+export function storeEmbeddings(db, { provider, model, rows, vectors }) {
+    if (!provider || !model || !Array.isArray(rows) || rows.length !== vectors?.length) throw new TypeError('Embedding rows and vectors must have matching lengths.');
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        const insert = db.prepare('INSERT INTO message_embeddings(conversation_id,source_message_id,provider,model,dimensions,vector_json,created_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(conversation_id,source_message_id,provider,model) DO UPDATE SET dimensions=excluded.dimensions,vector_json=excluded.vector_json,created_at=excluded.created_at');
+        for (let i = 0; i < rows.length; i++) {
+            const vector = vectors[i];
+            if (!Array.isArray(vector) || !vector.length || vector.some(v => !Number.isFinite(v))) throw new TypeError('Provider returned an invalid embedding vector.');
+            insert.run(rows[i].conversation_id, rows[i].source_message_id, provider, model, vector.length, JSON.stringify(vector), new Date().toISOString());
+        }
+        db.exec('COMMIT');
+    } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+}
