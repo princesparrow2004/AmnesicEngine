@@ -1,5 +1,5 @@
 function messageView(r){return {id:r.id,conversationId:r.conversation_id,sourceMessageId:r.source_message_id,sequence:r.sequence,speaker:r.speaker,content:r.content,timestamp:r.timestamp,metadata:JSON.parse(r.metadata_json)};}
-const COLUMNS='id,conversation_id,source_message_id,sequence,speaker,content,timestamp,metadata_json';
+const COLUMNS='m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json';
 export function buildContextWindows(db,anchors,{windowSize=5,expandIf=null,maxSequence=null}={}){
  if(!Number.isInteger(windowSize)||windowSize<1)throw new RangeError('windowSize must be a positive integer.');
  const grouped=new Map();for(const a of anchors){if(!grouped.has(a.conversation_id))grouped.set(a.conversation_id,[]);grouped.get(a.conversation_id).push(a);}
