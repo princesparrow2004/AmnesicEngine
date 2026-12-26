@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openDatabase,importJsonl,searchLexical,buildContextWindows,assembleStickySlots,createSceneStateTracker,retrieve,InMemoryCosineIndex} from '../src/index.js';
+import {openDatabase,importJsonl,searchLexical,buildContextWindows,assembleStickySlots,createSceneStateTracker,retrieve,InMemoryCosineIndex,searchEvents,searchCharacterMemory} from '../src/index.js';
+import {formatStickySlots} from '../extension/client.js';
 async function fixture(t){
  const dir=await mkdtemp(join(tmpdir(),'amnesic-stage6-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const file=join(dir,'chat.jsonl');
@@ -235,4 +236,100 @@ test('superseded revisions are excluded from lexical, semantic, metadata, and wi
  const result=await retrieve(db,{query:'old line',queryVector:[1,0],semanticIndex:semantic,filters:{conversationId:'chat-stage6'},limit:10});
  assert.equal(result.rankedHits.some(hit=>hit.source_message_id==='m1'),false);
  assert.equal(buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m1'}]).length,0);
+});
+
+
+test('scene refresh forwards retrieved historical evidence to the analyzer',async t=>{
+ const {db,rows}=await fixture(t);let received;
+ const tracker=createSceneStateTracker({db,analyzeState:async input=>{received=input.historicalEvidence;return {state:{events:[{description:'The first meeting'}],relationships:[{characters:['Mira','Jon'],change:'trust'}],character_knowledge:[{character:'Mira',fact:'Jon helped her'}]},confidence:0.9};}});
+ const evidence=[{sourceMessageId:'m1',sequence:1,speaker:'Mira',content:'Jon helped me when we first met.'}];
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3),historicalEvidence:evidence});
+ assert.deepEqual(received,evidence);
+ assert.equal(tracker.getState('chat-stage6').state.events[0].description,'The first meeting');
+});
+
+
+test('scene state persists structured events, relationships, and character knowledge for episodic retrieval',async t=>{
+ const {db,rows}=await fixture(t);
+ const tracker=createSceneStateTracker({db,analyzeState:async()=>({state:{
+  events:[{description:'Hana first met the user at the academy entrance',participants:['Hana','user'],source_message_ids:['m1'],source_sequences:[1],facts:['Hana helped with the suitcase'],confidence:0.95}],
+  relationships:[{characters:['Hana','user'],status:'growing trust',source_sequences:[1]}],
+  character_knowledge:[{character:'Hana',fact:'The user arrived carrying a suitcase',status:'known',source_sequences:[1]}]
+ },confidence:0.9})});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
+ const result=await retrieve(db,{query:'first meeting academy',filters:{conversationId:'chat-stage6'},limit:10});
+ assert.ok(result.rankedHits.some(hit=>hit.source_message_id==='m1'&&hit.event?.description.includes('first met')));
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_events WHERE conversation_id=?').get('chat-stage6').n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM memory_relationships WHERE conversation_id=?').get('chat-stage6').n,1);
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM character_knowledge WHERE conversation_id=?').get('chat-stage6').n,1);
+});
+
+
+test('indirect first-meeting query retrieves original dialogue through event evidence',async t=>{
+ const {db,rows}=await fixture(t);
+ const tracker=createSceneStateTracker({db,analyzeState:async()=>({state:{
+  events:[{description:'Hana first met the user at the academy entrance',participants:['Hana','user'],source_message_ids:['m1'],source_sequences:[1],facts:['Hana helped with the suitcase'],confidence:0.95}]
+ },confidence:0.9})});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
+ const result=await retrieve(db,{query:'Do you remember our first meeting?',filters:{conversationId:'chat-stage6'},limit:10,windowSize:3});
+ assert.ok(result.rankedHits.some(hit=>hit.source_message_id==='m1'&&hit.event?.description.includes('first met')));
+ assert.ok(result.windows.some(window=>window.messages.some(message=>message.sourceMessageId==='m1')));
+});
+
+test('event and character-memory source references resolve only active immutable revisions',async t=>{
+ const {db}=await fixture(t);
+ const dir=await mkdtemp(join(tmpdir(),'amnesic-memory-revision-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=join(dir,'revision.jsonl');
+ await writeFile(file,JSON.stringify({conversation_id:'chat-stage6',message_id:'m1',sequence:1,speaker:'Mira',content:'The new revision is the active version.'}));
+ await importJsonl(db,file);
+ db.prepare('INSERT INTO memory_events(conversation_id,event_key,description,participants_json,facts_json,source_sequences_json,source_message_ids_json,confidence,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('chat-stage6','first-meeting','Hana first met the user at the academy entrance','["Hana","user"]','["suitcase"]','[1]','["m1"]',0.9,new Date().toISOString());
+ db.prepare('INSERT INTO character_knowledge(conversation_id,character,fact_key,fact,known_status,source_sequences_json,updated_at) VALUES(?,?,?,?,?,?,?)')
+  .run('chat-stage6','Hana','secret','Hana knows about the hidden letter','known','[1]',new Date().toISOString());
+ const eventHits=searchEvents(db,{query:'first meeting academy',filters:{conversationId:'chat-stage6'}});
+ const knowledgeHits=searchCharacterMemory(db,{query:'Hana hidden letter',filters:{conversationId:'chat-stage6'}});
+ assert.equal(eventHits[0].content,'The new revision is the active version.');
+ assert.equal(knowledgeHits[0].content,'The new revision is the active version.');
+});
+
+test('scene refreshes merge new facts without erasing older events and knowledge',async t=>{
+ const {db,rows}=await fixture(t);let phase=0;
+ const tracker=createSceneStateTracker({db,analyzeState:async()=>({state:phase++===0?{
+  events:[{description:'Hana first met the user at the academy',participants:['Hana'],source_sequences:[1]}],
+  character_knowledge:[{character:'Hana',fact:'She remembers the suitcase',status:'known',source_sequences:[1]}]
+ }:{
+  events:[{description:'Hana first met the user at the academy',participants:['Hana'],source_sequences:[8]},{description:'Hana promised to protect the user',participants:['Hana','user'],source_sequences:[8]}],
+  relationships:[{characters:['Hana','user'],status:'protective trust',source_sequences:[8]}]
+ },confidence:0.9})});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:4,messages:rows.slice(0,4)});
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
+ const state=tracker.getState('chat-stage6').state;
+ assert.equal(state.events.length,2);
+ assert.deepEqual(state.events.find(event=>event.description.includes('first met')).source_sequences,[1,8]);
+ assert.equal(state.character_knowledge.length,1);
+ assert.equal(state.relationships.length,1);
+});
+
+test('context assembly carries evidence labels and formats unique original messages by priority',()=>{
+ const content=formatStickySlots([
+  {priority:1,startSequence:1,endSequence:3,header:'older',evidence:[{type:'event',description:'First meeting',participants:['Hana']}],messages:[{sourceMessageId:'m1',sequence:1,speaker:'Hana',content:'I helped with your suitcase.'}]},
+  {priority:5,startSequence:1,endSequence:3,header:'higher priority',evidence:[{type:'character-knowledge',character:'Hana',fact:'She remembers the suitcase',status:'known'}],messages:[{sourceMessageId:'m1',sequence:1,speaker:'Hana',content:'I helped with your suitcase.'},{sourceMessageId:'m2',sequence:2,speaker:'user',content:'Thank you.'}]}
+ ]);
+ assert.match(content,/Character knowledge: Hana/);
+ assert.match(content,/I helped with your suitcase/);
+ assert.equal(content.split('I helped with your suitcase').length-1,1);
+ assert.ok(content.includes('higher priority'));
+ assert.equal(content.includes('older'),false);
+});
+
+
+test('episodic retrieval obeys recent-window chronology and character filters',async t=>{
+ const {db}=await fixture(t);
+ db.prepare('INSERT INTO memory_events(conversation_id,event_key,description,participants_json,facts_json,source_sequences_json,source_message_ids_json,confidence,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+  .run('chat-stage6','chronology','Hana first met the user and later returned to the academy',JSON.stringify(['Hana','user']),'[]',JSON.stringify([1,8]),'[]',0.9,new Date().toISOString());
+ const early=searchEvents(db,{query:'Hana academy',filters:{conversationId:'chat-stage6',maxSequence:5,participants:['Hana']}});
+ assert.ok(early.length>0);
+ assert.ok(early.every(hit=>hit.sequence<=5));
+ const wrongCharacter=searchEvents(db,{query:'Hana academy',filters:{conversationId:'chat-stage6',participants:['Jon']}});
+ assert.equal(wrongCharacter.length,0);
 });

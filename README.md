@@ -155,3 +155,21 @@ try {
 Original messages are immutable. FTS5 and embeddings are derived indexes; the archive remains the source of truth. The semantic index is optional and provider/model-specific. A provider outage degrades retrieval to lexical and metadata search.
 
 Run the full regression suite with `npm test`. CI covers Node.js 22 and 24.
+
+
+## Episodic memory and evidence-grounded scene updates
+
+Scene refreshes remain incremental; they do not send the entire chat to a model. When a refresh is due (the normal seven-turn interval or a detected scene shift), the server retrieves up to six historical context windows from the archived conversation, excluding the active recent-message window. The resulting evidence pack is capped at 24 original messages and is supplied to either the server-side scene provider or a selected SillyTavern Connection Profile.
+
+Scene analysis is asked to maintain structured `events`, `relationships`, and `character_knowledge` alongside the current scene state. Event records retain participant names, facts, confidence, and source message IDs/sequences. Relationship and character-knowledge records retain their source sequences. These are stored in additive SQLite tables (`memory_events`, `memory_relationships`, and `character_knowledge`) and survive restarts.
+
+Hybrid retrieval now includes event-index matches and resolves them back to active original archived messages. Event descriptions help connect a present-day question to an older event even when the original dialogue used different wording. Optional semantic embeddings remain useful for paraphrases that do not share event-description keywords; without an embedding provider, event, metadata, and lexical retrieval still operate.
+
+The analyzer must cite source message IDs/sequences supplied in the evidence pack. It must not invent events or dialogue. Existing archives and immutable message revisions are not rewritten by this feature. Structured event records are populated as scene analysis produces them; this change does not perform a costly full-history LLM backfill.
+
+
+Character-knowledge and relationship records also participate in retrieval. A query that matches a character's known fact or a relationship record can retrieve the original source messages, with the evidence explicitly labelled so the model can distinguish what a character knows from what is merely present in the archive. Source references resolve through the active revision head, so edited/swiped-out revisions are never returned.
+
+Context assembly carries event/relationship/knowledge provenance alongside the original dialogue. Overlapping windows are merged, duplicate messages are emitted once, higher-priority evidence is formatted first, and the sticky-slot token budget uses a conservative character-based estimate. Prefix caching is not modified by the engine; injection remains a separate deterministic system message at the configured SillyTavern depth.
+
+For paraphrases with little or no shared vocabulary, configure an embeddings provider and allow the background embedding job to index the archive. With embeddings disabled, retrieval still works through FTS5, metadata, and indexed episodic descriptions, but cannot guarantee semantic matching of completely unrelated wording. Existing archives are not automatically sent through a full-history LLM backfill; historical event records accumulate through evidence-grounded scene refreshes.

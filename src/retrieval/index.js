@@ -3,13 +3,16 @@ import {searchMetadata} from './metadata.js';
 import {normalizeFilters} from './filters.js';
 import {reciprocalRankFusion} from './rrf.js';
 import {buildContextWindows} from './windows.js';
+import {searchEvents,searchCharacterMemory} from './events.js';
 export async function retrieve(db,{query,queryVector=null,filters={},semanticIndex=null,limit=20,windowSize=5,rrfK=60,expandIf=null}={}) {
  const f=normalizeFilters({...filters,limit:Math.max(limit*4,filters.limit??0)});
  const lexicalRaw=searchLexical(db,{query,filters:f,limit:f.limit});
  const metadata=searchMetadata(db,{filters:f,limit:f.limit});
+ const events=searchEvents(db,{query,filters:f,limit:f.limit});
+ const characterMemory=searchCharacterMemory(db,{query,filters:f,limit:f.limit});
  const metadataAllowed=new Set(metadata.map(m=>m.conversation_id+'\0'+m.source_message_id));
  const lexical=(f.tags.length||f.participants.length)?lexicalRaw.filter(m=>metadataAllowed.has(m.conversation_id+'\0'+m.source_message_id)):lexicalRaw;
- const layerA=reciprocalRankFusion([lexical,metadata],{k:rrfK,limit:f.limit}).map((r,i)=>({...r,source:'layer-a',rank:i+1}));
+ const layerA=reciprocalRankFusion([lexical,metadata,events,characterMemory],{k:rrfK,limit:f.limit}).map((r,i)=>({...r,source:'layer-a',rank:i+1}));
  let semantic=[];
  if(semanticIndex&&queryVector){
   const raw=await semanticIndex.search({queryVector,conversationId:f.conversationId,participants:f.participants,limit:f.limit});
@@ -31,10 +34,11 @@ export async function retrieve(db,{query,queryVector=null,filters={},semanticInd
  }
  const hits=reciprocalRankFusion([layerA,semantic],{k:rrfK,limit});
  const windows=buildContextWindows(db,hits,{windowSize,expandIf,maxSequence:f.maxSequence});
- return {query,filters:f,rankedHits:hits,windows,diagnostics:{layerA:layerA.length,lexical:lexical.length,metadata:metadata.length,semantic:semantic.length,windowCount:windows.length}};
+ return {query,filters:f,rankedHits:hits,windows,diagnostics:{layerA:layerA.length,lexical:lexical.length,metadata:metadata.length,events:events.length,characterMemory:characterMemory.length,semantic:semantic.length,windowCount:windows.length}};
 }
 export {searchLexical} from './lexical.js';
 export {searchMetadata} from './metadata.js';
+export {searchEvents,searchCharacterMemory} from './events.js';
 export {InMemoryCosineIndex,cosineSimilarity} from './cosine.js';
 export {reciprocalRankFusion} from './rrf.js';
 export {buildContextWindows} from './windows.js';

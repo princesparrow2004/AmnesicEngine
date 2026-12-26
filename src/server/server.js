@@ -7,7 +7,7 @@ import { importJsonl } from '../archive/import-jsonl.js';
 import { retrieve } from '../retrieval/index.js';
 import { buildContextWindows } from '../retrieval/windows.js';
 import { assembleStickySlots } from '../assembly/sticky-slots.js';
-import { createSceneStateTracker, deriveLocalSceneSignals } from '../scene/state-tracker.js';
+import { createSceneStateTracker, deriveLocalSceneSignals, detectMajorSceneShift } from '../scene/state-tracker.js';
 import { createProviderAdapters, loadProviderConfig, loadSemanticIndex, storeEmbeddings } from './providers.js';
 
 const MAX_BODY = 25 * 1024 * 1024;
@@ -251,7 +251,28 @@ export function createAmnesicServer({
                     const turn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
                     sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
                     const recent = Array.isArray(body.messages) ? body.messages.slice(-10) : [];
-                    scene = tracker.observe({ conversationId, turn, messages: recent, externalAnalysis: Boolean(body.externalSceneAnalysis) });
+                    let historicalEvidence = [];
+                    const cachedScene = tracker.getState(conversationId);
+                    const refreshDue = cachedScene.lastUpdatedSequence === null
+                        || Math.abs(turn - cachedScene.lastUpdatedSequence) >= 7
+                        || detectMajorSceneShift(recent, cachedScene.state);
+                    // Hydrate scene refreshes with a small evidence pack from the archive. The
+                    // active prompt window is excluded so the analyzer sees older source dialogue.
+                    if (refreshDue && recent.length) {
+                        const latestSequence = Math.max(...recent.map((m, i) => Number.isSafeInteger(m.sequence) ? m.sequence : turn - (recent.length - i - 1)));
+                        const evidenceQuery = (recent.map(m => String(m.content ?? '')).join(' ') + '\\nCurrent user question: ' + String(body.query ?? '')).slice(-4000);
+                        const evidenceFilters = { conversationId, maxSequence: Math.max(0, latestSequence - recent.length) };
+                        const evidenceSemantic = await semanticContext(database, adapters, evidenceQuery, body.providers?.embeddings, evidenceFilters, semanticIndexes);
+                        const evidenceResult = await retrieve(database, {
+                            query: evidenceQuery, queryVector: evidenceSemantic.queryVector,
+                            semanticIndex: evidenceSemantic.semanticIndex, filters: evidenceFilters,
+                            limit: 6, windowSize: 3
+                        });
+                        historicalEvidence = evidenceResult.windows.flatMap(window => window.messages)
+                            .filter((message, index, all) => all.findIndex(item => item.sourceMessageId === message.sourceMessageId) === index)
+                            .slice(0, 24);
+                    }
+                    scene = tracker.observe({ conversationId, turn, messages: recent, historicalEvidence, externalAnalysis: Boolean(body.externalSceneAnalysis) });
                 }
                 const query = typeof body.query === 'string' ? body.query.trim() : '';
                 const filters = { ...(body.filters ?? {}), conversationId, ...((Number.isSafeInteger(body.maxSequence) || Number.isSafeInteger(body.maxTurn)) ? { maxSequence: body.maxSequence ?? body.maxTurn } : {}) };

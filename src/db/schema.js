@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 const BASE_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -76,6 +76,28 @@ const MIGRATIONS=[
  WHEN EXISTS(SELECT 1 FROM messages WHERE conversation_id=NEW.conversation_id AND source_message_id=NEW.source_message_id)
  BEGIN SELECT RAISE(ABORT,'archived message identity already exists'); END;
 `);}},
+ {version:7,apply(db){db.exec(`
+ CREATE TABLE IF NOT EXISTS memory_events(
+  id INTEGER PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  event_key TEXT NOT NULL,description TEXT NOT NULL,participants_json TEXT NOT NULL DEFAULT '[]',
+  facts_json TEXT NOT NULL DEFAULT '[]',source_sequences_json TEXT NOT NULL DEFAULT '[]',
+  source_message_ids_json TEXT NOT NULL DEFAULT '[]',confidence REAL,updated_at TEXT NOT NULL,
+  UNIQUE(conversation_id,event_key)
+ );
+ CREATE INDEX IF NOT EXISTS idx_memory_events_conversation ON memory_events(conversation_id);
+ CREATE TABLE IF NOT EXISTS memory_relationships(
+  id INTEGER PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  character_a TEXT NOT NULL,character_b TEXT NOT NULL,relationship_json TEXT NOT NULL,
+  source_sequences_json TEXT NOT NULL DEFAULT '[]',updated_at TEXT NOT NULL,
+  UNIQUE(conversation_id,character_a,character_b)
+ );
+ CREATE TABLE IF NOT EXISTS character_knowledge(
+  id INTEGER PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,
+  character TEXT NOT NULL,fact_key TEXT NOT NULL,fact TEXT NOT NULL,known_status TEXT NOT NULL DEFAULT 'known',
+  source_sequences_json TEXT NOT NULL DEFAULT '[]',updated_at TEXT NOT NULL,
+  UNIQUE(conversation_id,character,fact_key)
+ );
+ `);}},
 ]; 
 export function initializeSchema(db){
  db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;');

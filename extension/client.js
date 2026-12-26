@@ -31,11 +31,24 @@ export function buildMessageSnapshot(chat = [], conversationId = 'active-chat', 
 }
 
 export function formatStickySlots(slots = []) {
-    return slots.map(slot => {
+    const seen = new Set();
+    return [...slots].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.startSequence ?? 0) - (b.startSequence ?? 0)).map(slot => {
         const title = slot.header || ('Turns ' + slot.startSequence + '–' + slot.endSequence);
-        const lines = (slot.messages ?? []).map(message => message.speaker + ': ' + message.content);
-        return '[Retrieved original dialogue | ' + title + ']\n' + lines.join('\n');
-    }).join('\n\n');
+        const evidence = (slot.evidence ?? []).map(item => item.type === 'event'
+            ? 'Event evidence: ' + item.description + (item.participants?.length ? ' (' + item.participants.join(', ') + ')' : '')
+            : item.type === 'character-knowledge'
+                ? 'Character knowledge: ' + item.character + ' — ' + item.fact + ' [' + item.status + ']'
+                : item.type === 'relationship'
+                    ? 'Relationship evidence: ' + item.characters.join(' / ') + ' — ' + JSON.stringify(item.relationship)
+                    : null).filter(Boolean);
+        const lines = (slot.messages ?? []).filter(message => {
+            const key = message.sourceMessageId ?? (message.sequence + ':' + message.speaker);
+            if (seen.has(key)) return false;
+            seen.add(key); return true;
+        }).map(message => message.speaker + ': ' + message.content);
+        if (!lines.length) return '';
+        return '[Retrieved original dialogue | ' + title + ']\n' + (evidence.length ? evidence.join('\n') + '\n' : '') + lines.join('\n');
+    }).filter(Boolean).join('\n\n');
 }
 
 export function insertPromptAtDepth(prompt, chat = [], depth = 3, content = '') {
