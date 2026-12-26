@@ -144,5 +144,5 @@ export function trimArchivedPromptInBatches(promptMessages, chat, archivedSequen
     }
     const completeArchived = new Set(oldTurns.flatMap(turn => turn.sequences));
     const safe = trimArchivedPromptMessages(promptMessages, chat, [...completeArchived], chat.length - turns[Math.max(0, turns.length - target)].sequences[0]);
-    return { ...safe, trimmed: safe.removed > 0, turnCount: turns.length, eligibleCount: eligible.length };
+    return { ...safe, trimmed: safe.removed > 0, turnCount: turns.length };
 }
