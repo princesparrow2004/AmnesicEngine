@@ -12,6 +12,7 @@ const runtimeKeys = { embeddings: '', sceneAnalysis: '' };
 let serverProviderTasks = {};
 let connectionProfiles = [];
 let root = null;
+let modalElement = null;
 let boundEvents = null;
 
 function tr(value) {
@@ -34,7 +35,7 @@ function providerConfig(task, allowEmptyModel = false) {
     const geminiSafetyMode = embedding ? undefined : s.sceneGeminiSafetyMode;
     if (profile?.startsWith('server:')) return { profile: profile.slice(7), ...(geminiSafetyMode ? { geminiSafetyMode } : {}) };
     const provider = embedding ? s.embeddingsProvider : s.sceneProvider;
-    if (profile?.startsWith('st:')) return { provider, baseUrl: embedding ? s.embeddingsUrl || undefined : s.sceneUrl || undefined, model: embedding ? s.embeddingsModel : s.sceneModel, apiKey: runtimeKeys[task] || undefined, timeoutMs: s.timeoutMs, ...(geminiSafetyMode ? { geminiSafetyMode } : {}) };
+    if (profile?.startsWith('st:')) return embedding ? null : { transport: 'st-profile', profileId: profile.slice(3), geminiSafetyMode: geminiSafetyMode || 'block-none' };
     if (!profile && serverProviderTasks[task]) return geminiSafetyMode ? { geminiSafetyMode } : undefined;
     if (provider === 'disabled' || !profile) return null;
     const baseUrl = embedding ? s.embeddingsUrl : s.sceneUrl;
@@ -53,13 +54,13 @@ function updateStatus(message, state = '') {
     if (diagnostics) diagnostics.textContent = message;
 }
 function showModal(title, message) {
-    const modal = root?.querySelector('.ae-modal');
+    const modal = modalElement ?? root?.querySelector('.ae-modal');
     if (!modal) return;
     modal.querySelector('.ae-modal-title').textContent = tr(title);
     modal.querySelector('.ae-modal-body').textContent = message;
     modal.hidden = false;
 }
-function hideModal() { const modal = root?.querySelector('.ae-modal'); if (modal) modal.hidden = true; }
+function hideModal() { const modal = modalElement ?? root?.querySelector('.ae-modal'); if (modal) modal.hidden = true; }
 async function requestJson(path, body = null) {
     const s = settings(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), s.timeoutMs);
     try {
@@ -80,19 +81,36 @@ function retrievalBody(ctx) {
     const s = settings(), messages = snapshot(ctx, 12);
     const latestUser = [...(ctx.chat ?? [])].reverse().find(message => message.is_user);
     const embeddings = providerConfig('embeddings'), sceneAnalysis = providerConfig('sceneAnalysis');
+    const externalSceneAnalysis = settings().sceneProfile?.startsWith('st:');
     return {
         conversationId: currentConversation(ctx), messages, query: String(latestUser?.mes ?? ''),
         generationTurn: Math.max(0, (ctx.chat ?? []).filter(message => !message.is_user && !message.is_system).length), windowSize: s.windowSize, excludeRecentTurns: s.rawContextWindow, maxSequence: Math.max(-1, (ctx.chat ?? []).length - s.rawContextWindow - 1),
-        providers: { ...(embeddings ? { embeddings } : {}), ...(sceneAnalysis ? { sceneAnalysis } : {}) }
+        providers: { ...(embeddings ? { embeddings } : {}), ...(!externalSceneAnalysis && sceneAnalysis ? { sceneAnalysis } : {}) }, ...(externalSceneAnalysis ? { externalSceneAnalysis: true } : {})
     };
 }
 async function getInjection(ctx) {
     const s = settings();
     if (!s.enabled || !(ctx.chat ?? []).length) return '';
     const body = retrievalBody(ctx);
-    const result = await requestEngine(s.serverUrl, '/v1/observe', body, Number(s.retrievalTimeoutMs) || 15000);
+    let result = await requestEngine(s.serverUrl, '/v1/observe', body, Number(s.retrievalTimeoutMs) || 15000);
+    let sceneAnalysisFailed = false;
     if (!result.ok) { updateStatus(tr(result.error), 'error'); return ''; }
-    updateStatus(tr('Connected'), 'ok');
+    if (body.externalSceneAnalysis && result.data.scene?.refreshScheduled) {
+        try {
+            const analyzed = await analyzeWithSelectedProfile(ctx, body.messages, result.data.scene.state ?? {}, result.data.scene.localSignals ?? {});
+            const saved = await requestEngine(s.serverUrl, '/v1/state/result', {
+                conversationId: body.conversationId, turn: body.generationTurn, messages: body.messages,
+                state: analyzed, confidence: 0.7, provenance: { source: 'sillytavern-connection-profile', profileId: s.sceneProfile.slice(3) }
+            }, Number(s.timeoutMs) || 15000);
+            if (!saved.ok) throw new Error(saved.error);
+            result = await requestEngine(s.serverUrl, '/v1/observe', body, Number(s.retrievalTimeoutMs) || 15000);
+            if (!result.ok) throw new Error(result.error);
+        } catch (error) {
+            updateStatus(tr('Scene analysis failed: ') + error.message, 'error');
+            sceneAnalysisFailed = true;
+        }
+    }
+    if (!sceneAnalysisFailed) updateStatus(tr('Connected'), 'ok');
     return formatStickySlots(result.data.assembly?.slots ?? []);
 }
 async function onChatPromptReady(eventData) {
@@ -163,7 +181,12 @@ function applyConnectionProfile(task, profile) {
         const field = root.querySelector('#ae-' + (embedding ? 'embedding' : 'scene') + '-' + suffix);
         if (field) field.value = value;
     }
+    if (!embedding) updateSceneManualFields();
     SillyTavern.getContext().saveSettingsDebounced();
+}
+function updateSceneManualFields() {
+    const isProfile = settings().sceneProfile?.startsWith('st:');
+    root?.querySelectorAll('.ae-scene-manual').forEach(element => { element.hidden = Boolean(isProfile); });
 }
 async function refreshProfiles() {
     const ctx = SillyTavern.getContext();
@@ -192,12 +215,51 @@ async function refreshProfiles() {
                 const profile = connectionProfiles.find(item => 'st:' + item.id === value);
                 if (profile) applyConnectionProfile(task, profile);
             }
+            if (!embedding) updateSceneManualFields();
             SillyTavern.getContext().saveSettingsDebounced();
         };
     }
+    updateSceneManualFields();
 }
+
+function parseSceneAnalysisResponse(raw) {
+    let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content ?? (typeof raw?.data === 'string' ? raw.data : raw?.data && typeof raw.data === 'object' ? JSON.stringify(raw.data) : null);
+    if (typeof text !== 'string') throw new Error('Connection Profile returned no text.');
+    const match = text.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error('Scene Analysis returned invalid JSON.');
+    const state = JSON.parse(match[0]);
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('Scene Analysis must return a JSON object.');
+    return state;
+}
+async function analyzeWithSelectedProfile(ctx, messages, previousState, localSignals) {
+    const profileId = settings().sceneProfile.slice(3);
+    const service = ctx.ConnectionManagerRequestService;
+    if (!service || typeof service.sendRequest !== 'function') {
+        throw new Error('SillyTavern ConnectionManagerRequestService is unavailable. Update SillyTavern to a version that supports Connection Profiles.');
+    }
+    const prompt = [
+        'Analyze this roleplay scene state. Return one JSON object with active_participants, current_tension, unresolved_threads, and emotional_register. Preserve character voice, relationship nuance, secrets, uncertainty, and unresolved implications. Do not flatten distinct characters into generic labels or invent dialogue. Keep meaningful details instead of over-compressing.',
+        JSON.stringify({ previousState, localSignals, recentMessages: messages.map(m => ({ speaker: m.speaker, content: m.content, sequence: m.sequence })) })
+    ].join('\n\n');
+    const mode = settings().sceneGeminiSafetyMode || 'block-none';
+    const threshold = mode === 'off' ? 'OFF' : mode === 'block-none' ? 'BLOCK_NONE' : null;
+    const overridePayload = threshold ? { safetySettings: ['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category => ({ category, threshold })) } : {};
+    const raw = await service.sendRequest(profileId, [
+        { role: 'system', content: 'Return valid JSON only.' },
+        { role: 'user', content: prompt }
+    ], 1200, { includePreset: false, includeInstruct: false }, overridePayload);
+    return parseSceneAnalysisResponse(raw);
+}
+
 async function testProvider(task) {
     const config = providerConfig(task);
+    if (task === 'sceneAnalysis' && settings().sceneProfile?.startsWith('st:')) {
+        try {
+            const ctx = SillyTavern.getContext();
+            const state = await analyzeWithSelectedProfile(ctx, [], {}, {});
+            return showModal('Provider Ready', tr('SillyTavern Connection Profile responded successfully.') + '\n' + JSON.stringify(state, null, 2));
+        } catch (error) { return showModal('Provider Failed', error.message); }
+    }
     if (!config) return showModal('Provider', tr('Select a profile or enter a model.'));
     const result = await requestEngine(settings().serverUrl, '/v1/providers/test', { task, provider: config }, settings().timeoutMs);
     showModal(result.ok ? 'Provider Ready' : 'Provider Failed', result.ok ? JSON.stringify(result.data, null, 2) : result.error);
@@ -220,6 +282,8 @@ async function onActivate() {
     target?.insertAdjacentHTML('beforeend', html);
     root = document.querySelector('#amnesic-engine-settings');
     if (!root) return;
+    modalElement = root.querySelector('.ae-modal');
+    if (modalElement) document.body.appendChild(modalElement);
     for (const [id, key, transform] of [
         ['ae-enabled', 'enabled', Boolean], ['ae-server-url', 'serverUrl'], ['ae-timeout', 'timeoutMs', Number],
         ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number],
@@ -258,8 +322,8 @@ async function onActivate() {
         root.querySelector('#ae-embedding-key').value = ''; root.querySelector('#ae-scene-key').value = '';
         showModal('API Keys', tr('Direct API keys cleared.'));
     });
-    root.querySelector('.ae-modal-close').addEventListener('click', hideModal);
-    root.querySelector('.ae-modal').addEventListener('click', event => { if (event.target.classList.contains('ae-modal')) hideModal(); });
+    modalElement?.querySelector('.ae-modal-close').addEventListener('click', hideModal);
+    modalElement?.addEventListener('click', event => { if (event.target.classList.contains('ae-modal')) hideModal(); });
     void refreshProfiles();
     const { eventSource, eventTypes } = ctx;
     boundEvents = { eventSource, eventTypes };
@@ -274,6 +338,8 @@ function onClean() {
         boundEvents.eventSource.removeListener(boundEvents.eventTypes.GENERATE_AFTER_DATA, onGenerateAfterData);
         boundEvents = null;
     }
+    modalElement?.remove();
+    modalElement = null;
     root?.remove();
     root = null;
     delete ctx.extensionSettings[MODULE];

@@ -34,10 +34,10 @@
     <details><summary data-i18n="Scene Analysis">Scene Analysis</summary>
       <div class="ae-grid">
         <label><span data-i18n="Connection Profile">Connection Profile</span><select id="ae-scene-profile"><option value="" data-i18n="Server default">Server default</option></select></label>
-        <label><span data-i18n="Provider">Provider</span><select id="ae-scene-provider"><option value="disabled" data-i18n="Disabled / None">Disabled / None</option><option value="openai-compatible">OpenAI-compatible</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option></select></label>
-        <label><span data-i18n="Base URL">Base URL</span><input id="ae-scene-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
-        <label><span data-i18n="Model">Model</span><input id="ae-scene-model" type="text" placeholder="Chat model" data-i18n="[placeholder]Chat model"></label>
-        <label class="ae-wide"><span data-i18n="API Key">API Key</span><input id="ae-scene-key" type="password" autocomplete="off" placeholder="Not saved" data-i18n="[placeholder]Not saved"></label>
+        <label class="ae-scene-manual"><span data-i18n="Provider">Provider</span><select id="ae-scene-provider"><option value="disabled" data-i18n="Disabled / None">Disabled / None</option><option value="openai-compatible">OpenAI-compatible</option><option value="ollama">Ollama</option><option value="gemini">Gemini</option></select></label>
+        <label class="ae-scene-manual"><span data-i18n="Base URL">Base URL</span><input id="ae-scene-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+        <label class="ae-scene-manual"><span data-i18n="Model">Model</span><input id="ae-scene-model" type="text" placeholder="Chat model" data-i18n="[placeholder]Chat model"></label>
+        <label class="ae-wide ae-scene-manual"><span data-i18n="API Key">API Key</span><input id="ae-scene-key" type="password" autocomplete="off" placeholder="Not saved" data-i18n="[placeholder]Not saved"></label>
         <label class="ae-wide"><span data-i18n="Gemini Safety Filters">Gemini Safety Filters</span>
           <select id="ae-scene-gemini-safety-mode">
             <option value="default" data-i18n="Default (Provider Default)">Default (Provider Default)</option>
@@ -47,6 +47,7 @@
           <small class="ae-note">Applies to Gemini Scene Analysis only. BLOCK_NONE disables automated blocking but retains safety ratings; OFF disables configurable filtering and omits safety-rating metadata.</small>
         </label>
       </div>
+      <p class="ae-note">When a SillyTavern profile is selected, AmnesicEngine uses its saved credentials, endpoint and model through SillyTavern. The manual fields below are only needed for Direct Provider mode.</p>
       <div class="ae-actions">
         <button interactable id="ae-test-scene" data-i18n="Test Analysis">Test Analysis</button>
         <button interactable id="ae-gemini-block-none">Gemini BLOCK_NONE</button>

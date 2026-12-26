@@ -71,6 +71,43 @@ test('HTTP import, lexical retrieval, sticky assembly and state routes work with
     assert.equal(service.db.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 8);
 });
 
+test('external SillyTavern scene analysis is not replaced by server heuristics and can be persisted', async t => {
+    const { base } = await runningServer(t);
+    const post = (path, body) => fetch(base + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const conversationId = 'st-profile-scene';
+    const chat = messages.slice(0, 4).map(message => ({ ...message, conversation_id: conversationId }));
+    const observed = await post('/v1/observe', {
+        conversationId, messages: chat, generationTurn: 4, externalSceneAnalysis: true
+    });
+    assert.equal(observed.status, 200);
+    assert.equal((await observed.json()).scene.refreshScheduled, true);
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const before = await fetch(base + '/v1/state?conversationId=' + conversationId);
+    assert.equal((await before.json()).version, 0);
+
+    const state = {
+        active_participants: ['Mira', 'Jon'],
+        current_tension: 'Mira is concealing why she kept the letter.',
+        unresolved_threads: ['Jon has not discovered the letter.'],
+        emotional_register: 'guarded affection mixed with guilt'
+    };
+    const saved = await post('/v1/state/result', {
+        conversationId, turn: 4, messages: chat, state, confidence: 0.8,
+        provenance: { source: 'sillytavern-connection-profile', profileId: 'saved-profile' }
+    });
+    assert.equal(saved.status, 200);
+    const savedData = await saved.json();
+    assert.equal(savedData.state.current_tension, state.current_tension);
+    assert.equal(savedData.provenance.source, 'sillytavern-connection-profile');
+
+    const after = await fetch(base + '/v1/state?conversationId=' + conversationId);
+    const afterData = await after.json();
+    assert.equal(afterData.version, 1);
+    assert.deepEqual(afterData.state, state);
+});
+
 test('swiping and editing replies across turns append immutable revisions without 409 or stale retrieval', async t => {
     const { service, base } = await runningServer(t);
     const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
