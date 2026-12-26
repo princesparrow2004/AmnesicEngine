@@ -7,7 +7,7 @@ Evidence-first retrieval for long-form conversations. Original dialogue is the s
 - Node.js 22.13 or newer with built-in `node:sqlite` and FTS5.
 - Zero third-party runtime dependencies; HTTP uses `node:http`.
 - Default database: `./data/amnesic-engine.sqlite`.
-- Default bind: `127.0.0.1:4317`. Remote binding requires the explicit `AMNESIC_ALLOW_REMOTE=1` opt-in.
+- Default bind: `127.0.0.1:4317`. Remote binding requires `AMNESIC_ALLOW_REMOTE=1`; set `AMNESIC_BEARER_TOKEN` to require authentication. Without a token, startup prints a prominent LAN-exposure warning.
 
 Start the service:
 
@@ -55,7 +55,7 @@ A profile is a named server-side provider configuration. Direct provider setting
 
 ## HTTP API
 
-All routes return JSON. The default server accepts loopback clients; browser CORS is restricted to loopback origins unless an exact origin is added to `AMNESIC_CORS_ORIGINS`.
+All routes return JSON. The default server accepts loopback clients; browser CORS is restricted to loopback origins unless an exact origin is added to `AMNESIC_CORS_ORIGINS` (comma-separated exact origins). For Android/LAN browser access, add the SillyTavern page origin, e.g. `http://192.168.1.20:8000`, and bind to the LAN interface with `AMNESIC_HOST=0.0.0.0 AMNESIC_ALLOW_REMOTE=1`. Set `AMNESIC_BEARER_TOKEN` and configure the extension/client to send `Authorization: Bearer <token>` before exposing the service beyond loopback. Never expose an unauthenticated engine to an untrusted network.
 
 | Route | Method | Purpose |
 |---|---|---|
