@@ -108,6 +108,11 @@ test('recent-turn cutoff excludes raw prompt buffer from hits and expanded windo
     assert.ok(data.retrieval.rankedHits.every(hit => hit.sequence <= 8));
     assert.ok(data.retrieval.rankedHits.length > 0);
     assert.ok(data.assembly.slots.every(slot => slot.messages.every(message => message.sequence <= 8)));
+    const explicit = await fetch(base + '/v1/retrieve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ conversationId: 'cut-chat', query: 'needle', maxTurn: 8, limit: 20, windowSize: 5 }) });
+    const explicitData = await explicit.json();
+    assert.equal(explicit.status, 200);
+    assert.ok(explicitData.retrieval.rankedHits.every(hit => hit.sequence <= 8));
+    assert.ok(explicitData.assembly.slots.every(slot => slot.messages.every(message => message.sequence <= 8)));
 });
 
 test('HTTP import rejects malformed payloads without partial archive writes', async t => {
