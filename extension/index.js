@@ -225,7 +225,7 @@ async function refreshProfiles() {
 function parseSceneAnalysisResponse(raw) {
     let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content ?? (typeof raw?.data === 'string' ? raw.data : null);
     if (typeof text !== 'string') throw new Error('Connection Profile returned no text.');
-    const match = text.match(/\\{[\\s\\S]*\\}/);
+    const match = text.match(/\{[\s\S]*\}/);
     if (!match) throw new Error('Scene Analysis returned invalid JSON.');
     const state = JSON.parse(match[0]);
     if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('Scene Analysis must return a JSON object.');
@@ -240,7 +240,7 @@ async function analyzeWithSelectedProfile(ctx, messages, previousState, localSig
     const prompt = [
         'Analyze this roleplay scene state. Return one JSON object with active_participants, current_tension, unresolved_threads, and emotional_register. Preserve character voice, relationship nuance, secrets, uncertainty, and unresolved implications. Do not flatten distinct characters into generic labels or invent dialogue. Keep meaningful details instead of over-compressing.',
         JSON.stringify({ previousState, localSignals, recentMessages: messages.map(m => ({ speaker: m.speaker, content: m.content, sequence: m.sequence })) })
-    ].join('\\n\\n');
+    ].join('\n\n');
     const mode = settings().sceneGeminiSafetyMode || 'block-none';
     const threshold = mode === 'off' ? 'OFF' : mode === 'block-none' ? 'BLOCK_NONE' : null;
     const overridePayload = threshold ? { safetySettings: ['HARM_CATEGORY_HARASSMENT','HARM_CATEGORY_HATE_SPEECH','HARM_CATEGORY_SEXUALLY_EXPLICIT','HARM_CATEGORY_DANGEROUS_CONTENT'].map(category => ({ category, threshold })) } : {};
@@ -257,7 +257,7 @@ async function testProvider(task) {
         try {
             const ctx = SillyTavern.getContext();
             const state = await analyzeWithSelectedProfile(ctx, [], {}, {});
-            return showModal('Provider Ready', tr('SillyTavern Connection Profile responded successfully.') + '\\n' + JSON.stringify(state, null, 2));
+            return showModal('Provider Ready', tr('SillyTavern Connection Profile responded successfully.') + '\n' + JSON.stringify(state, null, 2));
         } catch (error) { return showModal('Provider Failed', error.message); }
     }
     if (!config) return showModal('Provider', tr('Select a profile or enter a model.'));
