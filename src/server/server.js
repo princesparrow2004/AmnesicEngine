@@ -134,6 +134,27 @@ export function createAmnesicServer({
     const database = db ?? opened.db;
     const adapters = createProviderAdapters({ config: providerConfig, fetchImpl });
     const sceneOverrides = new Map();
+    const embeddingJobs = new Map();
+    function scheduleEmbeddingBackfill(override, conversationId = null) {
+        let provider;
+        try { provider = adapters.resolve('embeddings', override); } catch (error) { logger.warn?.('[AmnesicEngine] Embedding configuration:', error.message); return; }
+        if (!provider) return;
+        const key = providerIdentity(provider) + '\\0' + provider.model;
+        if (embeddingJobs.has(key)) return;
+        const task = (async () => {
+            try {
+                let result;
+                do {
+                    result = await embedMissing(database, adapters, override, conversationId);
+                    if (result.remaining) await new Promise(resolve => setImmediate(resolve));
+                } while (result.remaining > 0);
+            } catch (error) {
+                logger.warn?.('[AmnesicEngine] Background embedding failed:', adapters.safeError(error, provider));
+            } finally { embeddingJobs.delete(key); }
+        })();
+        embeddingJobs.set(key, task);
+    }
+
     const tracker = createSceneStateTracker({
         db: database,
         analyzeState: async input => {
@@ -190,7 +211,7 @@ export function createAmnesicServer({
                 if (url.pathname === '/v1/observe') {
                     if (Array.isArray(body.messages) && body.messages.length) {
                         await importPayload(database, { conversationId, messages: body.messages });
-                        void embedMissing(database, adapters, body.providers?.embeddings, conversationId).catch(error => logger.warn?.('[AmnesicEngine] Background embedding failed:', adapters.safeError(error, { apiKey: '' })));
+                        scheduleEmbeddingBackfill(body.providers?.embeddings);
                     }
                     const turn = Number.isSafeInteger(body.generationTurn) && body.generationTurn >= 0 ? body.generationTurn : Math.max(0, Number(body.turn) || 0);
                     sceneOverrides.set(conversationId, body.providers?.sceneAnalysis ?? null);
