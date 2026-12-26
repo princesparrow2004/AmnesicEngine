@@ -174,7 +174,7 @@ test('Ollama model discovery uses the local tags endpoint', async () => {
         }
     });
     const result = await adapters.listModels('embeddings', {
-        provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: 'nomic-embed-text', retries: 0
+        provider: 'ollama', baseUrl: 'http://127.0.0.1:11434/v1', retries: 0
     });
     assert.equal(request.url, 'http://127.0.0.1:11434/api/tags');
     assert.deepEqual(result.models, ['nomic-embed-text', 'qwen2.5:7b']);

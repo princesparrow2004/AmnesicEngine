@@ -25,7 +25,7 @@ function normalizeProvider(input = {}) {
 }
 
 export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, fetchImpl = globalThis.fetch } = {}) {
-    function resolve(task, override) {
+    function resolve(task, override, { requireModel = true } = {}) {
         let value = override;
         if (typeof value === 'string') value = { profile: value };
         if (value?.profile) {
@@ -42,7 +42,7 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         }
         if (!value) return null;
         const normalized = normalizeProvider(value);
-        if (!normalized.model) throw new Error('A model is required for the ' + task + ' provider.');
+        if (requireModel && !normalized.model) throw new Error('A model is required for the ' + task + ' provider.');
         if (!['openai-compatible', 'openai', 'ollama', 'gemini'].includes(normalized.provider)) throw new Error('Unsupported provider: ' + normalized.provider);
         return normalized;
     }
@@ -145,7 +145,7 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
     }
 
     async function listModels(task, override) {
-        const provider = resolve(task, override);
+        const provider = resolve(task, override, { requireModel: false });
         if (!provider) throw new Error('No provider is configured for ' + task + '.');
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), provider.timeoutMs);

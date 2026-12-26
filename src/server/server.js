@@ -100,7 +100,9 @@ async function semanticContext(db, adapters, query, override, filters) {
         const vectors = await adapters.embedTexts([query], override);
         const queryVector = vectors?.[0];
         if (!Array.isArray(queryVector) || !queryVector.length) throw new Error('Embedding provider returned no vector.');
-        const index = loadSemanticIndex(db, providerIdentity(provider), provider.model);
+        const indexKey = providerIdentity(provider) + '\0' + provider.model;
+        let index = semanticIndexes.get(indexKey);
+        if (!index) { index = loadSemanticIndex(db, providerIdentity(provider), provider.model); semanticIndexes.set(indexKey, index); }
         return { queryVector, semanticIndex: index, embeddingError: null };
     } catch (error) { return { queryVector: null, semanticIndex: null, embeddingError: error.message }; }
 }
@@ -134,18 +136,23 @@ export function createAmnesicServer({
     const database = db ?? opened.db;
     const adapters = createProviderAdapters({ config: providerConfig, fetchImpl });
     const sceneOverrides = new Map();
+    const semanticIndexes = new Map();
     const embeddingJobs = new Map();
     function scheduleEmbeddingBackfill(override, conversationId = null) {
         let provider;
         try { provider = adapters.resolve('embeddings', override); } catch (error) { logger.warn?.('[AmnesicEngine] Embedding configuration:', error.message); return; }
         if (!provider) return;
-        const key = providerIdentity(provider) + '\\0' + provider.model;
+        const key = providerIdentity(provider) + '\0' + provider.model;
         if (embeddingJobs.has(key)) return;
         const task = (async () => {
             try {
                 let result;
                 do {
                     result = await embedMissing(database, adapters, override, conversationId);
+                    if (result.embedded) {
+                        const resolved = adapters.resolve('embeddings', override);
+                        if (resolved) semanticIndexes.delete(providerIdentity(resolved) + '\0' + resolved.model);
+                    }
                     if (result.remaining) await new Promise(resolve => setImmediate(resolve));
                 } while (result.remaining > 0);
             } catch (error) {
@@ -195,7 +202,7 @@ export function createAmnesicServer({
             if (url.pathname === '/v1/import') {
                 const result = await importPayload(database, body);
                 let embeddings = { configured: false, embedded: 0, remaining: 0 };
-                try { embeddings = await embedMissing(database, adapters, body.providers?.embeddings); }
+                try { embeddings = await embedMissing(database, adapters, body.providers?.embeddings); if (embeddings.embedded) { const resolved = adapters.resolve('embeddings', body.providers?.embeddings); if (resolved) semanticIndexes.delete(providerIdentity(resolved) + '\0' + resolved.model); } if (embeddings.remaining) scheduleEmbeddingBackfill(body.providers?.embeddings); }
                 catch (error) { embeddings = { configured: true, error: error.message }; }
                 return json(res, 200, { ...result, embeddings }, cors);
             }

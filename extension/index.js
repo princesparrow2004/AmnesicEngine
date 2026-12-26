@@ -24,7 +24,7 @@ function currentConversation(ctx) {
     const id = ctx.getCurrentChatId?.() ?? ctx.chatId ?? ctx.chatMetadata?.chat_id ?? 'active-chat';
     return 'st:' + String(id);
 }
-function providerConfig(task) {
+function providerConfig(task, allowEmptyModel = false) {
     const s = settings(), embedding = task === 'embeddings';
     const profile = embedding ? s.embeddingsProfile : s.sceneProfile;
     if (profile) return { profile };
@@ -32,7 +32,7 @@ function providerConfig(task) {
     const baseUrl = embedding ? s.embeddingsUrl : s.sceneUrl;
     const model = embedding ? s.embeddingsModel : s.sceneModel;
     const apiKey = runtimeKeys[task];
-    if (!model) return null;
+    if (!model && !allowEmptyModel) return null;
     return { provider, baseUrl: baseUrl || undefined, model, apiKey: apiKey || undefined, timeoutMs: s.timeoutMs };
 }
 function updateStatus(message, state = '') {
@@ -189,7 +189,12 @@ async function onActivate() {
     root.querySelector('#ae-refresh-status').addEventListener('click', () => void testServer());
     root.querySelector('#ae-test-embedding').addEventListener('click', () => void testProvider('embeddings'));
     root.querySelector('#ae-test-scene').addEventListener('click', () => void testProvider('sceneAnalysis'));
-    root.querySelector('#ae-refresh-models').addEventListener('click', async () => {\n        const config = providerConfig('embeddings');\n        if (!config) return showModal('Models', 'Select a provider profile or enter a model endpoint.');\n        const result = await requestEngine(settings().serverUrl, '/v1/providers/models', { task: 'embeddings', provider: config }, settings().timeoutMs);\n        showModal('Available Models', result.ok ? (result.data.models ?? []).join('\\n') : result.error);\n    });
+    root.querySelector('#ae-refresh-models').addEventListener('click', async () => {
+        const config = providerConfig('embeddings', true);
+        if (!config) return showModal('Models', 'Select a provider profile or enter a model endpoint.');
+        const result = await requestEngine(settings().serverUrl, '/v1/providers/models', { task: 'embeddings', provider: config }, settings().timeoutMs);
+        showModal('Available Models', result.ok ? (result.data.models ?? []).join('\n') : result.error);
+    });
     root.querySelector('#ae-clear-keys').addEventListener('click', () => {
         runtimeKeys.embeddings = ''; runtimeKeys.sceneAnalysis = '';
         root.querySelector('#ae-embedding-key').value = ''; root.querySelector('#ae-scene-key').value = '';
