@@ -1,4 +1,3 @@
-import { renderExtensionTemplateAsync } from '../../../../scripts/extensions.js';
 import { buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, requestEngine } from './client.js';
 
 const MODULE = 'amnesic_engine';
@@ -169,7 +168,7 @@ async function onActivate() {
     if (root) return;
     const ctx = SillyTavern.getContext();
     ctx.extensionSettings[MODULE] = { ...DEFAULTS, ...(ctx.extensionSettings[MODULE] ?? {}) };
-    const html = await renderExtensionTemplateAsync(TEMPLATE, 'settings');
+    const html = await ctx.renderExtensionTemplateAsync(TEMPLATE, 'settings');
     const target = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
     target?.insertAdjacentHTML('beforeend', html);
     root = document.querySelector('#amnesic-engine-settings');
