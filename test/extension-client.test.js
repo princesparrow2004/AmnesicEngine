@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requestEngine, buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, trimArchivedPromptMessages, insertMessageAtDepth } from '../extension/client.js';
+import { requestEngine, buildMessageSnapshot, formatStickySlots, insertPromptAtDepth, trimArchivedPromptMessages, trimArchivedPromptInBatches, insertMessageAtDepth } from '../extension/client.js';
 
 test('extension skips cleanly when the local service is offline', async () => {
     const result = await requestEngine('http://127.0.0.1:4317', '/v1/observe', {}, 250, async () => { throw new Error('offline'); });
@@ -133,4 +133,43 @@ test('server-offline archive verification leaves the outgoing prompt untouched',
         : prompt;
     assert.equal(coverage.ok, false);
     assert.deepEqual(outgoing, prompt);
+});
+
+
+test('batch trimming removes complete archived turns at threshold and preserves static prefix', () => {
+    const chat = [], prompt = [{ role: 'system', content: 'static prefix' }];
+    for (let turn = 0; turn < 56; turn++) {
+        chat.push({ is_user: true, mes: 'user turn ' + turn }, { name: 'Mira', mes: 'assistant turn ' + turn });
+        prompt.push({ role: 'user', content: 'user turn ' + turn }, { role: 'assistant', content: 'assistant turn ' + turn });
+    }
+    const archived = Array.from({ length: 32 }, (_, i) => i);
+    const result = trimArchivedPromptInBatches(prompt, chat, archived, 40, 15);
+    assert.equal(result.removed, 32);
+    assert.equal(result.trimmed, true);
+    assert.equal(result.messages[0].content, 'static prefix');
+    assert.equal(result.messages.length, 81);
+    assert.equal(prompt.length, 113, 'pure helper never mutates the original prompt');
+});
+
+test('batch trimming does nothing at or below target plus batch threshold', () => {
+    const chat = [], prompt = [{ role: 'system', content: 'prefix' }];
+    for (let turn = 0; turn < 55; turn++) {
+        chat.push({ is_user: true, mes: 'u' + turn }, { name: 'Mira', mes: 'a' + turn });
+        prompt.push({ role: 'user', content: 'u' + turn }, { role: 'assistant', content: 'a' + turn });
+    }
+    const result = trimArchivedPromptInBatches(prompt, chat, Array.from({ length: 30 }, (_, i) => i), 40, 15);
+    assert.equal(result.removed, 0);
+    assert.equal(result.trimmed, false);
+    assert.deepEqual(result.messages, prompt);
+});
+
+test('batch trimming fails open if any message in an old turn is not archived', () => {
+    const chat = [], prompt = [{ role: 'system', content: 'prefix' }];
+    for (let turn = 0; turn < 56; turn++) {
+        chat.push({ is_user: true, mes: 'unique user ' + turn }, { name: 'Mira', mes: 'unique reply ' + turn });
+        prompt.push({ role: 'user', content: 'unique user ' + turn }, { role: 'assistant', content: 'unique reply ' + turn });
+    }
+    const result = trimArchivedPromptInBatches(prompt, chat, Array.from({ length: 31 }, (_, i) => i), 40, 15);
+    assert.equal(result.removed, 0);
+    assert.deepEqual(result.messages, prompt);
 });
