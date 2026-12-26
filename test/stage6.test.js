@@ -317,5 +317,6 @@ test('context assembly carries evidence labels and formats unique original messa
  assert.match(content,/Character knowledge: Hana/);
  assert.match(content,/I helped with your suitcase/);
  assert.equal(content.split('I helped with your suitcase').length-1,1);
- assert.ok(content.indexOf('higher priority')<content.indexOf('older'));
+ assert.ok(content.includes('higher priority'));
+ assert.equal(content.includes('older'),false);
 });
