@@ -61,7 +61,7 @@ async function importPayload(db, payload) {
             timestamp: message.timestamp ?? null,
             metadata: message.metadata ?? {},
             conversation_metadata: conversationMetadata
-        })).join('\\n');
+        })).join('\n');
     } else throw Object.assign(new Error('Provide a jsonl string or a messages array.'), { status: 400 });
 
     const dir = await mkdtemp(join(tmpdir(), 'amnesic-http-'));
