@@ -193,3 +193,42 @@ dialog.popup.ae-st-popup-host .popup-content,
     max-height: 76dvh !important;
   }
 }
+
+
+/* Actual SillyTavern Extensions Manager popup. The host class is attached
+   to the popup containing #extensions_settings2, not to the extension root. */
+.popup.ae-st-popup-host {
+    position: fixed !important;
+    inset: 50% auto auto 50% !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    box-sizing: border-box !important;
+    width: min(560px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    height: 76vh !important;
+    height: 76dvh !important;
+    max-height: 76vh !important;
+    max-height: 76dvh !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+}
+.popup.ae-st-popup-host > .popup-content,
+.popup.ae-st-popup-host .popup-content {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+}
+@media (max-width: 600px) {
+    .popup.ae-st-popup-host {
+        width: calc(100vw - 24px) !important;
+        height: 76vh !important;
+        height: 76dvh !important;
+        max-height: 76vh !important;
+        max-height: 76dvh !important;
+        border-radius: 14px !important;
+    }
+}
