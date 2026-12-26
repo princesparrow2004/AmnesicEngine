@@ -1,4 +1,4 @@
-function tokens(value){return [...new Set((String(value??'').toLocaleLowerCase().match(/[\\p{L}\\p{N}]+/gu)??[]).filter(token=>token.length>1))];}
+function tokens(value){return [...new Set((String(value??'').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu)??[]).filter(token=>token.length>1))];}
 export function searchEvents(db,{query,filters={},limit=20}={}){
  const terms=tokens(query);if(!terms.length)return [];
  const clauses=[],args=[];
@@ -16,7 +16,7 @@ export function searchEvents(db,{query,filters={},limit=20}={}){
   for(const id of messageIds){const row=addById.get(event.conversation_id,id);if(row)sourceRows.push(row);}
   for(const sequence of sequences){if(Number.isSafeInteger(sequence)){const row=addBySequence.get(event.conversation_id,sequence);if(row)sourceRows.push(row);}}
   const seen=new Set();
-  for(const row of sourceRows){const key=row.conversation_id+'\\0'+row.sequence;if(seen.has(key))continue;seen.add(key);matches.push({...row,metadata:JSON.parse(row.metadata_json),event:{id:event.id,description:event.description,participants,facts,confidence:event.confidence},rank:0,score:matched.length/(terms.length||1),source:'event'});}
+  for(const row of sourceRows){const key=row.conversation_id+'\0'+row.sequence;if(seen.has(key))continue;seen.add(key);matches.push({...row,metadata:JSON.parse(row.metadata_json),event:{id:event.id,description:event.description,participants,facts,confidence:event.confidence},rank:0,score:matched.length/(terms.length||1),source:'event'});}
  }
  matches.sort((a,b)=>b.score-a.score||a.conversation_id.localeCompare(b.conversation_id)||a.sequence-b.sequence);
  return matches.slice(0,limit).map((row,index)=>({...row,rank:index+1}));
