@@ -32,11 +32,11 @@ test('edited source appends immutable revision and advances active head',async t
  assert.deepEqual(await importJsonl(db,edited),{imported:1,skipped:0,lines:1});
  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages WHERE conversation_id=? AND sequence=1').get('chat-a').n,2);
  const active=db.prepare('SELECT m.content,m.revision FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=1').get('chat-a');
- assert.deepEqual(active,{content:'You always change the subject.',revision:2});
+ assert.equal(active.content,'You always change the subject.');assert.equal(active.revision,2);
  assert.equal(db.prepare('SELECT content FROM messages WHERE source_message_id=?').get('m1').content,'You always do that.');
  await rm(edited);
 });
-test('conflicting duplicate rolls back whole transaction',async t=>{
+test('changed content appends a new revision and later records import normally',async t=>{
  const {db,inputPath}=await fixture(t,rows); await importJsonl(db,inputPath);
  const conflict=inputPath+'.conflict'; await writeFile(conflict,[JSON.stringify({...rows[0],content:'changed'}),JSON.stringify({...rows[1],message_id:'new',sequence:4})].join('\n'));
  assert.deepEqual(await importJsonl(db,conflict),{imported:2,skipped:0,lines:2}); assert.equal(db.prepare('SELECT COUNT(*) AS n FROM messages').get().n,5); await rm(conflict);
