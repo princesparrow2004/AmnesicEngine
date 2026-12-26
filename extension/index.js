@@ -99,7 +99,7 @@ async function trimPromptIfArchived(promptMessages, ctx) {
 }
 async function trimPromptInBatchesIfArchived(promptMessages, ctx) {
     const s = settings(), chat = Array.isArray(ctx.chat) ? ctx.chat : [];
-    if (!s.enabled || !s.batchTrimArchivedContext || !Array.isArray(promptMessages) || !chat.length) return { removed: 0 };
+    if (!s.enabled || !s.batchTrimArchivedContext || !Array.isArray(promptMessages) || !chat.length || promptMessages === chat) return { removed: 0 };
     const target = Math.max(1, Math.min(500, Math.floor(Number(s.batchTargetActiveTurns) || 40)));
     const batch = Math.max(1, Math.min(200, Math.floor(Number(s.batchTrimSize) || 15)));
     let userTurns = 0, cutoff = 0;
