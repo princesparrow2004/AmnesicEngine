@@ -340,3 +340,24 @@ test('HTTP retrieval uses optional persisted semantic embeddings when configured
     const data = await retrieved.json();
     assert.ok(data.retrieval.rankedHits.length > 0);
 });
+
+
+test('scene-analysis provider receives historical evidence and requests episodic character memory', async () => {
+    let request;
+    const adapters = createProviderAdapters({
+        config: { profiles: { scene: { provider: 'openai-compatible', baseUrl: 'https://provider.example/v1', model: 'scene-model' } }, tasks: { sceneAnalysis: 'scene' } },
+        fetchImpl: async (url, options) => {
+            request = { url, body: JSON.parse(options.body) };
+            return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ active_participants: ['Hana'], events: [], relationships: [], character_knowledge: [] }) } }] }), { status: 200 });
+        }
+    });
+    await adapters.analyzeState({
+        previousState: {}, localSignals: {}, messages: [{ speaker: 'user', content: 'Do you remember our first meeting?' }],
+        historicalEvidence: [{ sourceMessageId: 'm1', sequence: 1, speaker: 'Hana', content: 'I helped you with your suitcase at the academy.' }]
+    });
+    const prompt = request.body.messages[1].content;
+    assert.match(prompt, /historicalEvidence/);
+    assert.match(prompt, /helped you with your suitcase/);
+    assert.match(prompt, /character_knowledge/);
+    assert.match(prompt, /source_message_ids/);
+});
