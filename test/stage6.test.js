@@ -298,13 +298,14 @@ test('scene refreshes merge new facts without erasing older events and knowledge
   events:[{description:'Hana first met the user at the academy',participants:['Hana'],source_sequences:[1]}],
   character_knowledge:[{character:'Hana',fact:'She remembers the suitcase',status:'known',source_sequences:[1]}]
  }:{
-  events:[{description:'Hana promised to protect the user',participants:['Hana','user'],source_sequences:[8]}],
+  events:[{description:'Hana first met the user at the academy',participants:['Hana'],source_sequences:[8]},{description:'Hana promised to protect the user',participants:['Hana','user'],source_sequences:[8]}],
   relationships:[{characters:['Hana','user'],status:'protective trust',source_sequences:[8]}]
  },confidence:0.9})});
  await tracker.refreshNow({conversationId:'chat-stage6',turn:4,messages:rows.slice(0,4)});
  await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3)});
  const state=tracker.getState('chat-stage6').state;
  assert.equal(state.events.length,2);
+ assert.deepEqual(state.events.find(event=>event.description.includes('first met')).source_sequences,[1,8]);
  assert.equal(state.character_knowledge.length,1);
  assert.equal(state.relationships.length,1);
 });
