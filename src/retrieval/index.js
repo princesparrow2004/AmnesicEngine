@@ -30,7 +30,7 @@ export async function retrieve(db,{query,queryVector=null,filters={},semanticInd
   }
  }
  const hits=reciprocalRankFusion([layerA,semantic],{k:rrfK,limit});
- const windows=buildContextWindows(db,hits,{windowSize,expandIf});
+ const windows=buildContextWindows(db,hits,{windowSize,expandIf,maxSequence:f.maxSequence});
  return {query,filters:f,rankedHits:hits,windows,diagnostics:{layerA:layerA.length,lexical:lexical.length,metadata:metadata.length,semantic:semantic.length,windowCount:windows.length}};
 }
 export {searchLexical} from './lexical.js';
