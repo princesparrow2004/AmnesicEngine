@@ -361,3 +361,30 @@ test('scene-analysis provider receives historical evidence and requests episodic
     assert.match(prompt, /character_knowledge/);
     assert.match(prompt, /source_message_ids/);
 });
+
+
+test('observe hydrates incremental scene analysis with historical event evidence from the archive', async t => {
+    const { service, base } = await runningServer(t);
+    const history = Array.from({ length: 20 }, (_, sequence) => ({
+        message_id: 'episodic-' + sequence, sequence, speaker: sequence % 2 ? 'Hana' : 'user',
+        content: sequence === 1 ? 'I helped you with your suitcase when you arrived at the academy.' : 'Recent ordinary dialogue ' + sequence
+    }));
+    const imported = await fetch(base + '/v1/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: 'episodic-observe', messages: history })
+    });
+    assert.equal(imported.status, 200);
+    service.db.prepare('INSERT INTO memory_events(conversation_id,event_key,description,participants_json,facts_json,source_sequences_json,source_message_ids_json,confidence,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
+        .run('episodic-observe', 'first-meeting', 'Hana first met the user at the academy entrance', JSON.stringify(['Hana', 'user']), JSON.stringify(['helped with suitcase']), JSON.stringify([1]), JSON.stringify(['episodic-1']), 0.95, new Date().toISOString());
+    const response = await fetch(base + '/v1/observe', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            conversationId: 'episodic-observe', messages: history.slice(-10),
+            query: 'Do you remember our first meeting?', generationTurn: 19, externalSceneAnalysis: true
+        })
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.scene.refreshScheduled, true);
+    assert.ok(data.scene.historicalEvidence.some(message => message.sourceMessageId === 'episodic-1'));
+});
