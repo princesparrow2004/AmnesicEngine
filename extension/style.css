@@ -149,7 +149,8 @@
    JS adds this class only to the popup containing #amnesic-engine-settings. */
 .popup.ae-st-popup-host,
 dialog.popup.ae-st-popup-host,
-#dialogue_popup.ae-st-popup-host {
+#dialogue_popup.ae-st-popup-host,
+[role="dialog"].ae-st-popup-host {
   position: fixed !important;
   top: 50% !important;
   left: 50% !important;
@@ -182,7 +183,8 @@ dialog.popup.ae-st-popup-host .popup-content,
 @media (max-width: 600px) {
   .popup.ae-st-popup-host,
   dialog.popup.ae-st-popup-host,
-  #dialogue_popup.ae-st-popup-host {
+  #dialogue_popup.ae-st-popup-host,
+  [role="dialog"].ae-st-popup-host {
     width: calc(100vw - 32px) !important;
     max-height: 76dvh !important;
     max-height: 76vh !important;
