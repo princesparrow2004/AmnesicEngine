@@ -45,7 +45,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
    try{
     await Promise.resolve();
     const previous=readState(db,id),signals=deriveLocalSceneSignals(request.messages);
-    const result=analyzeState?await analyzeState({conversationId:id,turn:request.turn,messages:request.messages,previousState:previous.state,localSignals:signals}):{state:signals,confidence:0.45,provenance:{source:'local-heuristics',inferred:true}};
+    const result=analyzeState?await analyzeState({conversationId:id,turn:request.turn,messages:request.messages,previousState:previous.state,localSignals:signals,historicalEvidence:request.historicalEvidence}):{state:signals,confidence:0.45,provenance:{source:'local-heuristics',inferred:true}};
     const normalized=result?.state&&typeof result.state==='object'?result:{state:result};
     if(!normalized.state||typeof normalized.state!=='object'||Array.isArray(normalized.state))throw new TypeError('Scene analyzer must return a state object.');
     // Complete this analysis before scheduling the newest pending request. A later observation
@@ -65,7 +65,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
  function prepare(input){
   if(!input||typeof input.conversationId!=='string'||!input.conversationId)throw new TypeError('conversationId is required.');
   if(!Number.isSafeInteger(input.turn)||input.turn<0)throw new RangeError('turn must be a non-negative safe integer.');
-  const request={conversationId:input.conversationId,turn:input.turn,messages:normalizeMessages(input.messages,input.turn),requestId:++requestId};
+  const request={conversationId:input.conversationId,turn:input.turn,messages:normalizeMessages(input.messages,input.turn),historicalEvidence:Array.isArray(input.historicalEvidence)?input.historicalEvidence.slice(0,24):[],requestId:++requestId};
   latest.set(request.conversationId,request);
   return request;
  }
