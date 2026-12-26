@@ -172,7 +172,9 @@ dialog.popup.ae-st-popup-host .popup-body,
 #dialogue_popup.ae-st-popup-host .popup-body,
 .popup.ae-st-popup-host .popup-content,
 dialog.popup.ae-st-popup-host .popup-content,
-#dialogue_popup.ae-st-popup-host .popup-content {
+#dialogue_popup.ae-st-popup-host .popup-content,
+[role="dialog"].ae-st-popup-host .popup-body,
+[role="dialog"].ae-st-popup-host .popup-content {
   max-height: 76dvh !important;
   max-height: 76vh !important;
   max-height: 76dvh !important;
