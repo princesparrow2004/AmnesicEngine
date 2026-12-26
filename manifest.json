@@ -1,0 +1,12 @@
+{
+  "display_name": "AmnesicEngine",
+  "js": "extension/index.js",
+  "css": "extension/style.css",
+  "author": "PrinceSparrow",
+  "version": "0.4.1",
+  "minimum_client_version": "1.19.0",
+  "hooks": {
+    "activate": "onActivate",
+    "clean": "onClean"
+  }
+}
