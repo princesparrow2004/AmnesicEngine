@@ -304,7 +304,7 @@ Implementation should proceed through four gated milestones. Each milestone must
 - [x] Increase extension retrieval timeout to 15 seconds and full-chat import timeout to 120 seconds; remove turn-result caching so failed lookups and swipes/regenerations are retried.
 - [x] Parse bracketed IPv6 Host headers, support bearer-token protection for remote binding, warn when remote binding is enabled without a token, and document Android/LAN `AMNESIC_CORS_ORIGINS` setup.
 - [x] Add regression tests for the strict tagged-template SillyTavern mock, swipe/edit revisions across turns, superseded-text exclusion across retrieval layers, recent-turn cutoff, and equal-score newer slot replacement.
-- [x] Run the full suite and extension syntax check on Node.js 22 and 24; CI run #51896544235 passed both jobs (75 tests, zero failures).
+- [x] Run the full suite and extension syntax check on Node.js 22 and 24; CI run #51896654391 passed both jobs (75 tests, zero failures).
 - [ ] **Milestone gate:** code and automated regression gate passed; live narrow-screen SillyTavern UI validation and live provider interoperability remain manual acceptance checks.
 
 #### UI design language — adapted from NexusMemory and Mnemos
