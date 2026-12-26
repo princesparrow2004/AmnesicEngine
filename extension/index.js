@@ -6,7 +6,7 @@ const DEFAULTS = Object.freeze({
     enabled: true, serverUrl: 'http://127.0.0.1:4317', timeoutMs: 15000, importTimeoutMs: 120000, retrievalTimeoutMs: 15000, rawContextWindow: 40,
     depth: 3, windowSize: 5, embeddingsProfile: '', sceneProfile: '',
     embeddingsProvider: 'disabled', embeddingsUrl: '', embeddingsModel: '',
-    sceneProvider: 'disabled', sceneUrl: '', sceneModel: ''
+    sceneProvider: 'disabled', sceneUrl: '', sceneModel: '', sceneGeminiSafetyMode: 'block-none'
 });
 const runtimeKeys = { embeddings: '', sceneAnalysis: '' };
 let serverProviderTasks = {};
@@ -31,16 +31,17 @@ function currentConversation(ctx) {
 function providerConfig(task, allowEmptyModel = false) {
     const s = settings(), embedding = task === 'embeddings';
     const profile = embedding ? s.embeddingsProfile : s.sceneProfile;
-    if (profile?.startsWith('server:')) return { profile: profile.slice(7) };
+    const geminiSafetyMode = embedding ? undefined : s.sceneGeminiSafetyMode;
+    if (profile?.startsWith('server:')) return { profile: profile.slice(7), ...(geminiSafetyMode ? { geminiSafetyMode } : {}) };
     const provider = embedding ? s.embeddingsProvider : s.sceneProvider;
-    if (profile?.startsWith('st:')) return { provider, baseUrl: embedding ? s.embeddingsUrl || undefined : s.sceneUrl || undefined, model: embedding ? s.embeddingsModel : s.sceneModel, apiKey: runtimeKeys[task] || undefined, timeoutMs: s.timeoutMs };
-    if (!profile && serverProviderTasks[task]) return undefined;
+    if (profile?.startsWith('st:')) return { provider, baseUrl: embedding ? s.embeddingsUrl || undefined : s.sceneUrl || undefined, model: embedding ? s.embeddingsModel : s.sceneModel, apiKey: runtimeKeys[task] || undefined, timeoutMs: s.timeoutMs, ...(geminiSafetyMode ? { geminiSafetyMode } : {}) };
+    if (!profile && serverProviderTasks[task]) return geminiSafetyMode ? { geminiSafetyMode } : undefined;
     if (provider === 'disabled' || !profile) return null;
     const baseUrl = embedding ? s.embeddingsUrl : s.sceneUrl;
     const model = embedding ? s.embeddingsModel : s.sceneModel;
     const apiKey = runtimeKeys[task];
     if (!model && !allowEmptyModel) return null;
-    return { provider, baseUrl: baseUrl || undefined, model, apiKey: apiKey || undefined, timeoutMs: s.timeoutMs };
+    return { provider, baseUrl: baseUrl || undefined, model, apiKey: apiKey || undefined, timeoutMs: s.timeoutMs, ...(geminiSafetyMode ? { geminiSafetyMode } : {}) };
 }
 function updateStatus(message, state = '') {
     const element = root?.querySelector('#ae-status');
@@ -224,7 +225,7 @@ async function onActivate() {
         ['ae-depth', 'depth', Number], ['ae-window', 'windowSize', Number],
         ['ae-embedding-profile', 'embeddingsProfile'], ['ae-scene-profile', 'sceneProfile'],
         ['ae-embedding-provider', 'embeddingsProvider'], ['ae-embedding-url', 'embeddingsUrl'], ['ae-embedding-model', 'embeddingsModel'],
-        ['ae-scene-provider', 'sceneProvider'], ['ae-scene-url', 'sceneUrl'], ['ae-scene-model', 'sceneModel']
+        ['ae-scene-provider', 'sceneProvider'], ['ae-scene-url', 'sceneUrl'], ['ae-scene-model', 'sceneModel'], ['ae-scene-gemini-safety-mode', 'sceneGeminiSafetyMode']
     ]) bindField(id, key, transform);
     root.querySelector('#ae-embedding-key').addEventListener('input', event => { runtimeKeys.embeddings = event.target.value; });
     root.querySelector('#ae-scene-key').addEventListener('input', event => { runtimeKeys.sceneAnalysis = event.target.value; });
@@ -238,6 +239,14 @@ async function onActivate() {
     root.querySelector('#ae-refresh-status').addEventListener('click', () => void testServer());
     root.querySelector('#ae-test-embedding').addEventListener('click', () => void testProvider('embeddings'));
     root.querySelector('#ae-test-scene').addEventListener('click', () => void testProvider('sceneAnalysis'));
+    for (const [id, mode] of [['ae-gemini-block-none', 'block-none'], ['ae-gemini-off', 'off']]) {
+        root.querySelector('#' + id).addEventListener('click', () => {
+            const select = root.querySelector('#ae-scene-gemini-safety-mode');
+            select.value = mode;
+            settings().sceneGeminiSafetyMode = mode;
+            SillyTavern.getContext().saveSettingsDebounced();
+        });
+    }
     root.querySelector('#ae-refresh-models').addEventListener('click', async () => {
         const config = providerConfig('embeddings', true);
         if (!config) return showModal('Models', tr('Select a provider profile or enter a model endpoint.'));

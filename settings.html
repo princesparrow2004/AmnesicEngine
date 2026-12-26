@@ -38,8 +38,20 @@
         <label><span data-i18n="Base URL">Base URL</span><input id="ae-scene-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
         <label><span data-i18n="Model">Model</span><input id="ae-scene-model" type="text" placeholder="Chat model" data-i18n="[placeholder]Chat model"></label>
         <label class="ae-wide"><span data-i18n="API Key">API Key</span><input id="ae-scene-key" type="password" autocomplete="off" placeholder="Not saved" data-i18n="[placeholder]Not saved"></label>
+        <label class="ae-wide"><span data-i18n="Gemini Safety Filters">Gemini Safety Filters</span>
+          <select id="ae-scene-gemini-safety-mode">
+            <option value="default" data-i18n="Default (Provider Default)">Default (Provider Default)</option>
+            <option value="block-none">BLOCK_NONE (retain safety ratings)</option>
+            <option value="off">OFF (no safety ratings)</option>
+          </select>
+          <small class="ae-note">Applies to Gemini Scene Analysis only. BLOCK_NONE disables automated blocking but retains safety ratings; OFF disables configurable filtering and omits safety-rating metadata.</small>
+        </label>
       </div>
-      <div class="ae-actions"><button interactable id="ae-test-scene" data-i18n="Test Analysis">Test Analysis</button></div>
+      <div class="ae-actions">
+        <button interactable id="ae-test-scene" data-i18n="Test Analysis">Test Analysis</button>
+        <button interactable id="ae-gemini-block-none">Gemini BLOCK_NONE</button>
+        <button interactable id="ae-gemini-off">Gemini OFF</button>
+      </div>
     </details>
     <p class="ae-note" data-i18n="Chat messages and direct API keys are sent to the local engine. Server profiles use AMNESIC_PROVIDER_CONFIG.">Direct API keys are held in page memory and cleared on reload. Server profiles use AMNESIC_PROVIDER_CONFIG.</p>
   </section>

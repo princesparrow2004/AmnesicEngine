@@ -3,13 +3,19 @@ import { InMemoryCosineIndex } from '../retrieval/cosine.js';
 const TRANSIENT = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Scene analysis must preserve the complete roleplay context; do not let Gemini
-// safety classifiers silently block or truncate the analysis response.
-const GEMINI_UNBLOCKED_SAFETY_SETTINGS = Object.freeze([
-    'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH',
-    'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT',
-    'HARM_CATEGORY_CIVIC_INTEGRITY'
-].map(category => Object.freeze({ category, threshold: 'BLOCK_NONE' })));
+// Match Mnemos: BLOCK_NONE retains safety ratings; OFF disables configurable
+// filtering and its associated ratings. CIVIC_INTEGRITY is deprecated and omitted.
+const GEMINI_SAFETY_CATEGORIES = Object.freeze([
+    'HARM_CATEGORY_HARASSMENT',
+    'HARM_CATEGORY_HATE_SPEECH',
+    'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+    'HARM_CATEGORY_DANGEROUS_CONTENT'
+]);
+function geminiSafetySettings(mode) {
+    if (mode === 'default') return undefined;
+    const threshold = mode === 'off' ? 'OFF' : 'BLOCK_NONE';
+    return GEMINI_SAFETY_CATEGORIES.map(category => ({ category, threshold }));
+}
 
 export function loadProviderConfig(env = process.env) {
     if (!env.AMNESIC_PROVIDER_CONFIG) return { profiles: {}, tasks: {} };
@@ -28,7 +34,8 @@ function normalizeProvider(input = {}) {
         retries: Math.max(0, Math.min(3, Number.isInteger(input.retries) ? input.retries : 1)),
         maxTokens: Math.max(32, Math.min(8192, Number(input.maxTokens ?? input.max_tokens) || 512)),
         temperature: Number.isFinite(input.temperature) ? input.temperature : 0.2,
-        profileName: input.profileName ?? null
+        profileName: input.profileName ?? null,
+        geminiSafetyMode: ['default', 'block-none', 'off'].includes(input.geminiSafetyMode) ? input.geminiSafetyMode : 'block-none'
     };
 }
 
@@ -39,14 +46,16 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         if (value?.profile) {
             const profile = config.profiles?.[value.profile];
             if (!profile) throw new Error('Provider profile "' + value.profile + '" is not configured on the server.');
-            value = { ...profile, profileName: value.profile };
-        } else if (!value) {
+            value = { ...profile, ...value, profileName: value.profile };
+        } else if (!value || (!value.provider && !value.type)) {
             const taskProfile = config.tasks?.[task];
+            let profile = null;
             if (typeof taskProfile === 'string') {
-                const profile = config.profiles?.[taskProfile];
+                profile = config.profiles?.[taskProfile];
                 if (!profile) throw new Error('Provider profile "' + taskProfile + '" is not configured on the server.');
-                value = { ...profile, profileName: taskProfile };
-            } else if (taskProfile && typeof taskProfile === 'object') value = taskProfile;
+                profile = { ...profile, profileName: taskProfile };
+            } else if (taskProfile && typeof taskProfile === 'object') profile = taskProfile;
+            value = profile ? { ...profile, ...(value ?? {}) } : null;
         }
         if (!value) return null;
         const normalized = normalizeProvider(value);
@@ -124,7 +133,10 @@ export function createProviderAdapters({ config = { profiles: {}, tasks: {} }, f
         if (provider.provider === 'gemini') {
             if (!provider.apiKey) throw new Error('Gemini API key is required.');
             const url = provider.baseUrl.replace(/\/+$/, '') + '/models/' + encodeURIComponent(provider.model) + ':generateContent?key=' + encodeURIComponent(provider.apiKey);
-            const data = await request(url, { ...provider, apiKey: '' }, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens }, safetySettings: GEMINI_UNBLOCKED_SAFETY_SETTINGS });
+            const body = { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: 'application/json', temperature: provider.temperature, maxOutputTokens: provider.maxTokens } };
+            const safetySettings = geminiSafetySettings(provider.geminiSafetyMode);
+            if (safetySettings) body.safetySettings = safetySettings;
+            const data = await request(url, { ...provider, apiKey: '' }, body);
             text = data.candidates?.[0]?.content?.parts?.map(part => part.text ?? '').join('');
         } else {
             const data = await request(openAiUrl(provider, 'chat/completions'), provider, {
