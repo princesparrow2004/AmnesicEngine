@@ -181,7 +181,7 @@ test('scene tracker supplies fallback sequences for messages without sequence',a
  assert.equal(state.sourceStartSequence,29);assert.equal(state.sourceEndSequence,30);assert.equal(state.lastUpdatedSequence,30);
 });
 test('scene tracker accepts a rewind or branch to an earlier turn',async t=>{
- const {db,rows}=await fixture(t),tracker=createSceneStateTracker({db});
+ const {db,rows}=await fixture(t),tracker=createSceneStateTracker({db,analyzeState:async({turn})=>({state:{turn},confidence:0.8})});
  await tracker.refreshNow({conversationId:'chat-stage6',turn:40,messages:rows.slice(0,4)});
  await tracker.refreshNow({conversationId:'chat-stage6',turn:10,messages:rows.slice(4,6)});
  assert.equal(tracker.getState('chat-stage6').lastUpdatedSequence,10);

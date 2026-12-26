@@ -52,7 +52,7 @@ export function assembleStickySlots(db,{conversationId,candidates=[],generationT
    if(window.conversationId!==conversationId||!window.messages.length)continue;
    const key=identityFor(window),cooldown=db.prepare('SELECT cooldown_until_turn FROM assembly_cooldowns WHERE conversation_id=? AND window_key=?').get(conversationId,key);
    if(cooldown&&cooldown.cooldown_until_turn>=generationTurn){actions.cooldownSkipped.push(key);continue;}
-   const score=Number.isFinite(window.priority)?window.priority:(Number.isFinite(window.score)?window.score:0),cost=estimateTokens(window);
+   const score=Math.max(Number.isFinite(window.priority)?window.priority:-Infinity,Number.isFinite(window.score)?window.score:-Infinity,0),cost=estimateTokens(window);
    if(cost>maxTokens){actions.skippedOversized.push(key);continue;}
    byKey.set(key,{window,key,score,cost,ids:window.messages.map(m=>m.sourceMessageId)});
   }
