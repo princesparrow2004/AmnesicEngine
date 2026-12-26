@@ -93,6 +93,7 @@ async function getInjection(ctx) {
     if (!s.enabled || !(ctx.chat ?? []).length) return '';
     const body = retrievalBody(ctx);
     let result = await requestEngine(s.serverUrl, '/v1/observe', body, Number(s.retrievalTimeoutMs) || 15000);
+    let sceneAnalysisFailed = false;
     if (!result.ok) { updateStatus(tr(result.error), 'error'); return ''; }
     if (body.externalSceneAnalysis && result.data.scene?.refreshScheduled) {
         try {
@@ -106,9 +107,10 @@ async function getInjection(ctx) {
             if (!result.ok) throw new Error(result.error);
         } catch (error) {
             updateStatus(tr('Scene analysis failed: ') + error.message, 'error');
+            sceneAnalysisFailed = true;
         }
     }
-    updateStatus(tr('Connected'), 'ok');
+    if (!sceneAnalysisFailed) updateStatus(tr('Connected'), 'ok');
     return formatStickySlots(result.data.assembly?.slots ?? []);
 }
 async function onChatPromptReady(eventData) {
@@ -221,7 +223,7 @@ async function refreshProfiles() {
 }
 
 function parseSceneAnalysisResponse(raw) {
-    let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content;
+    let text = typeof raw === 'string' ? raw : raw?.content ?? raw?.message?.content ?? raw?.choices?.[0]?.message?.content ?? (typeof raw?.data === 'string' ? raw.data : null);
     if (typeof text !== 'string') throw new Error('Connection Profile returned no text.');
     const match = text.match(/\\{[\\s\\S]*\\}/);
     if (!match) throw new Error('Scene Analysis returned invalid JSON.');
