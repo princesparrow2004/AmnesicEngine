@@ -236,3 +236,13 @@ test('superseded revisions are excluded from lexical, semantic, metadata, and wi
  assert.equal(result.rankedHits.some(hit=>hit.source_message_id==='m1'),false);
  assert.equal(buildContextWindows(db,[{conversation_id:'chat-stage6',source_message_id:'m1'}]).length,0);
 });
+
+
+test('scene refresh forwards retrieved historical evidence to the analyzer',async t=>{
+ const {db,rows}=await fixture(t);let received;
+ const tracker=createSceneStateTracker({db,analyzeState:async input=>{received=input.historicalEvidence;return {state:{events:[{description:'The first meeting'}],relationships:[{characters:['Mira','Jon'],change:'trust'}],character_knowledge:[{character:'Mira',fact:'Jon helped her'}]},confidence:0.9};}});
+ const evidence=[{sourceMessageId:'m1',sequence:1,speaker:'Mira',content:'Jon helped me when we first met.'}];
+ await tracker.refreshNow({conversationId:'chat-stage6',turn:12,messages:rows.slice(-3),historicalEvidence:evidence});
+ assert.deepEqual(received,evidence);
+ assert.equal(tracker.getState('chat-stage6').state.events[0].description,'The first meeting');
+});
