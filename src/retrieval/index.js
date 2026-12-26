@@ -17,7 +17,7 @@ export async function retrieve(db,{query,queryVector=null,filters={},semanticInd
   if(ids.length){
    semantic=[];
    for(const h of ids){
-    const m=db.prepare('SELECT id,conversation_id,source_message_id,sequence,speaker,content,timestamp,metadata_json FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.source_message_id=? AND h.message_id=m.id').get(h.conversation_id,h.source_message_id);
+    const m=db.prepare('SELECT m.id,m.conversation_id,m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND m.source_message_id=? AND h.message_id=m.id').get(h.conversation_id,h.source_message_id);
     if(!m)continue;
     if(f.speakers.length&&!f.speakers.includes(m.speaker))continue;
     if(f.fromTimestamp&&(!m.timestamp||m.timestamp<f.fromTimestamp))continue;
