@@ -27,7 +27,7 @@ const MIGRATIONS=[
  CREATE INDEX IF NOT EXISTS idx_assembly_slots_expiry ON assembly_slots(conversation_id,expires_at_turn);`);}},
  {version:4,apply(db){db.exec(`
  CREATE TABLE IF NOT EXISTS assembly_cooldowns(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,window_key TEXT NOT NULL,cooldown_until_turn INTEGER NOT NULL,PRIMARY KEY(conversation_id,window_key));
- CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}}
+ CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}},
  {version:5,apply(db){db.exec(`
  CREATE TABLE IF NOT EXISTS message_embeddings(conversation_id TEXT NOT NULL,source_message_id TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,dimensions INTEGER NOT NULL CHECK(dimensions>0),vector_json TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(conversation_id,source_message_id,provider,model),FOREIGN KEY(conversation_id,source_message_id) REFERENCES messages(conversation_id,source_message_id) ON DELETE RESTRICT);
  CREATE INDEX IF NOT EXISTS idx_message_embeddings_provider ON message_embeddings(provider,model,conversation_id);`);}}
