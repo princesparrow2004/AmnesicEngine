@@ -37,7 +37,6 @@ export async function importJsonl(db,filename) {
  const addConversation=db.prepare("INSERT INTO conversations(id,source_key,title,created_at,imported_at,metadata_json) VALUES(?,?,?,?,?,?) ON CONFLICT(source_key) DO NOTHING");
  const getConversation=db.prepare('SELECT id,title,metadata_json FROM conversations WHERE source_key=?');
  const getHead=db.prepare('SELECT m.id,m.source_message_id,m.logical_message_id,m.revision,m.content_sha256 FROM message_revision_heads h JOIN messages m ON m.id=h.message_id WHERE h.conversation_id=? AND h.sequence=?');
- const getBySource=db.prepare('SELECT content_sha256 FROM messages WHERE conversation_id=? AND source_message_id=?');
  const addMessage=db.prepare('INSERT INTO messages(conversation_id,source_message_id,logical_message_id,sequence,revision,speaker,content,timestamp,metadata_json,content_sha256,imported_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
  const setHead=db.prepare('INSERT INTO message_revision_heads(conversation_id,sequence,message_id,revision) VALUES(?,?,?,?) ON CONFLICT(conversation_id,sequence) DO UPDATE SET message_id=excluded.message_id,revision=excluded.revision');
  let imported=0,skipped=0;
@@ -48,8 +47,6 @@ export async function importJsonl(db,filename) {
    const conversation=getConversation.get(m.conversationId);
    if(m.title!==null&&conversation.title!==m.title)throw Error('Line '+line+': conflicting conversation title for '+m.conversationId+'; archive metadata was not changed.');
    if(JSON.stringify(canonicalize(JSON.parse(conversation.metadata_json)))!==JSON.stringify(canonicalize(m.conversationMetadata)))throw Error('Line '+line+': conflicting conversation metadata for '+m.conversationId+'; archive metadata was not changed.');
-   const existingSource=getBySource.get(conversation.id,m.sourceMessageId);
-   if(existingSource?.content_sha256===m.contentSha256){skipped++;continue;}
    const head=getHead.get(conversation.id,m.sequence);
    if(head?.content_sha256===m.contentSha256){skipped++;continue;}
    const revision=(head?.revision??0)+1;
