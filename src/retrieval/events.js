@@ -13,8 +13,17 @@ function resolveSources(db,conversationId,messageIds,sequences){
  for(const sequence of sequences){if(!Number.isSafeInteger(sequence))continue;const row=bySequence.get(conversationId,sequence);if(row)found.set(row.sequence,row);}
  return [...found.values()];
 }
-function hydrate(rows,evidence,score,source){
- return rows.map(row=>({...row,metadata:parseJson(row.metadata_json,{}),...evidence,rank:0,score,source}));
+function rowPasses(row,filters){
+ if(filters.conversationId&&row.conversation_id!==filters.conversationId)return false;
+ if(Array.isArray(filters.speakers)&&filters.speakers.length&&!filters.speakers.includes(row.speaker))return false;
+ if(filters.minSequence!=null&&row.sequence<filters.minSequence)return false;
+ if(filters.maxSequence!=null&&row.sequence>filters.maxSequence)return false;
+ if(filters.fromTimestamp&&(!row.timestamp||row.timestamp<filters.fromTimestamp))return false;
+ if(filters.toTimestamp&&(!row.timestamp||row.timestamp>filters.toTimestamp))return false;
+ return true;
+}
+function hydrate(rows,evidence,score,source,filters){
+ return rows.filter(row=>rowPasses(row,filters)).map(row=>({...row,metadata:parseJson(row.metadata_json,{}),...evidence,rank:0,score,source}));
 }
 export function searchEvents(db,{query,filters={},limit=20}={}){
  const terms=tokens(query);if(!terms.length)return [];
@@ -24,8 +33,8 @@ export function searchEvents(db,{query,filters={},limit=20}={}){
  for(const event of rows){
   const participants=parseJson(event.participants_json),facts=parseJson(event.facts_json),sequences=parseJson(event.source_sequences_json),messageIds=parseJson(event.source_message_ids_json);
   const {matched,score}=matchScore(terms,[event.description,...participants,...facts.map(v=>typeof v==='string'?v:JSON.stringify(v))].join(' '));
-  if(!matched)continue;
-  matches.push(...hydrate(resolveSources(db,event.conversation_id,messageIds,sequences),{event:{id:event.id,description:event.description,participants,facts,confidence:event.confidence}},score,'event'));
+  if(!matched||(Array.isArray(filters.participants)&&filters.participants.length&&!filters.participants.some(p=>participants.some(name=>String(name).toLocaleLowerCase()===String(p).toLocaleLowerCase()))))continue;
+  matches.push(...hydrate(resolveSources(db,event.conversation_id,messageIds,sequences),{event:{id:event.id,description:event.description,participants,facts,confidence:event.confidence}},score,'event',filters));
  }
  return matches.sort((a,b)=>b.score-a.score||a.conversation_id.localeCompare(b.conversation_id)||a.sequence-b.sequence).slice(0,limit).map((row,index)=>({...row,rank:index+1}));
 }
@@ -36,13 +45,13 @@ export function searchCharacterMemory(db,{query,filters={},limit=20}={}){
  const matches=[];
  const knowledge=db.prepare('SELECT * FROM character_knowledge'+where+' ORDER BY updated_at DESC').all(...args);
  for(const item of knowledge){
-  const {matched,score}=matchScore(terms,item.character+' '+item.fact+' '+item.known_status);if(!matched)continue;
-  matches.push(...hydrate(resolveSources(db,item.conversation_id,[],parseJson(item.source_sequences_json)),{memoryEvidence:{type:'character-knowledge',character:item.character,fact:item.fact,status:item.known_status}},score,'character-knowledge'));
+  const {matched,score}=matchScore(terms,item.character+' '+item.fact+' '+item.known_status);if(!matched||(Array.isArray(filters.participants)&&filters.participants.length&&!filters.participants.some(p=>String(p).toLocaleLowerCase()===String(item.character).toLocaleLowerCase())))continue;
+  matches.push(...hydrate(resolveSources(db,item.conversation_id,[],parseJson(item.source_sequences_json)),{memoryEvidence:{type:'character-knowledge',character:item.character,fact:item.fact,status:item.known_status}},score,'character-knowledge',filters));
  }
  const relationships=db.prepare('SELECT * FROM memory_relationships'+where+' ORDER BY updated_at DESC').all(...args);
  for(const item of relationships){
-  const relationship=parseJson(item.relationship_json,{}),{matched,score}=matchScore(terms,item.character_a+' '+item.character_b+' '+JSON.stringify(relationship));if(!matched)continue;
-  matches.push(...hydrate(resolveSources(db,item.conversation_id,[],parseJson(item.source_sequences_json)),{memoryEvidence:{type:'relationship',characters:[item.character_a,item.character_b],relationship}},score,'relationship'));
+  const relationship=parseJson(item.relationship_json,{}),{matched,score}=matchScore(terms,item.character_a+' '+item.character_b+' '+JSON.stringify(relationship));if(!matched||(Array.isArray(filters.participants)&&filters.participants.length&&!filters.participants.some(p=>[item.character_a,item.character_b].some(name=>String(name).toLocaleLowerCase()===String(p).toLocaleLowerCase()))))continue;
+  matches.push(...hydrate(resolveSources(db,item.conversation_id,[],parseJson(item.source_sequences_json)),{memoryEvidence:{type:'relationship',characters:[item.character_a,item.character_b],relationship}},score,'relationship',filters));
  }
  return matches.sort((a,b)=>b.score-a.score||a.conversation_id.localeCompare(b.conversation_id)||a.sequence-b.sequence).slice(0,limit).map((row,index)=>({...row,rank:index+1}));
 }
