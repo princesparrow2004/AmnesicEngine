@@ -21,7 +21,7 @@ function mergeOverlappingCandidates(candidates){
 }
 function loadMessages(db,slot){
  const ids=JSON.parse(slot.message_ids_json);if(!ids.length)return [];
- const rows=db.prepare('SELECT source_message_id,sequence,speaker,content,timestamp,metadata_json FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND h.message_id=m.id AND m.source_message_id IN ('+ids.map(()=>'?').join(',')+')').all(slot.conversation_id,...ids);
+ const rows=db.prepare('SELECT m.source_message_id,m.sequence,m.speaker,m.content,m.timestamp,m.metadata_json FROM messages m JOIN message_revision_heads h ON h.message_id=m.id WHERE m.conversation_id=? AND h.message_id=m.id AND m.source_message_id IN ('+ids.map(()=>'?').join(',')+')').all(slot.conversation_id,...ids);
  const byId=new Map(rows.map(r=>[r.source_message_id,r]));
  return ids.map(id=>byId.get(id)).filter(Boolean).map(r=>({sourceMessageId:r.source_message_id,sequence:r.sequence,speaker:r.speaker,content:r.content,timestamp:r.timestamp,metadata:JSON.parse(r.metadata_json)}));
 }
