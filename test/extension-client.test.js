@@ -36,3 +36,22 @@ test('text-completion insertion targets the configured chat depth', () => {
     assert.ok(updated.indexOf('[retrieved]') < updated.indexOf('three'));
     assert.ok(updated.startsWith('one\ntwo\n'));
 });
+
+test('extension module loads against tagged-template-only SillyTavern translation mock', async t => {
+    const previous = globalThis.SillyTavern;
+    const calls = [];
+    const context = {
+        t(strings, ...values) {
+            calls.push(strings);
+            return strings.reduce((out, part, index) => out + part + (values[index] ?? ''), '');
+        },
+        extensionSettings: {}
+    };
+    globalThis.SillyTavern = { getContext: () => context };
+    t.after(() => { if (previous === undefined) delete globalThis.SillyTavern; else globalThis.SillyTavern = previous; });
+    const extension = await import('../extension/index.js?tagged-template-contract');
+    assert.equal(extension.tr('Connection timed out.'), 'Connection timed out.');
+    assert.equal(calls.length, 0, 'plain strings must not be passed to ctx.t');
+    context.translate = value => 'translated:' + value;
+    assert.equal(extension.tr('Connected'), 'translated:Connected');
+});
