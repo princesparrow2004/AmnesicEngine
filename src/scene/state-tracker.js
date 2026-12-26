@@ -47,15 +47,36 @@ function persistEpisodicIndexes(db,conversationId,state,now){
   putKnowledge.run(conversationId,item.character.trim(),stableKey(item.fact),item.fact.trim(),typeof item.status==='string'?item.status:'known',JSON.stringify(Array.isArray(item.source_sequences)?item.source_sequences.filter(Number.isSafeInteger):[]),now);
  }
 }
+function mergeByKey(previous=[],incoming=[],keyOf){
+ const merged=new Map();
+ for(const item of Array.isArray(previous)?previous:[])if(item&&typeof item==='object')merged.set(keyOf(item),item);
+ for(const item of Array.isArray(incoming)?incoming:[])if(item&&typeof item==='object')merged.set(keyOf(item),{...(merged.get(keyOf(item))??{}),...item});
+ return [...merged.values()];
+}
+function mergeSceneState(previous={},incoming={}){
+ const merged={...(previous&&typeof previous==='object'?previous:{}),...(incoming&&typeof incoming==='object'?incoming:{})};
+ const events=mergeByKey(previous.events,incoming.events,item=>stableKey(String(item.description??'')+'|'+(Array.isArray(item.participants)?item.participants.slice().sort().join('|'):'')));
+ const relationships=mergeByKey(previous.relationships,incoming.relationships,item=>{
+  const pair=Array.isArray(item.characters)?item.characters:[item.character_a,item.character_b];
+  return pair.filter(v=>typeof v==='string').map(v=>v.trim().toLocaleLowerCase()).sort().join('|')||stableKey(JSON.stringify(item));
+ });
+ const knowledge=mergeByKey(previous.character_knowledge,incoming.character_knowledge,item=>String(item.character??'').trim().toLocaleLowerCase()+'|'+stableKey(String(item.fact??'')));
+ if(events.length||Array.isArray(previous.events)||Array.isArray(incoming.events))merged.events=events;
+ if(relationships.length||Array.isArray(previous.relationships)||Array.isArray(incoming.relationships))merged.relationships=relationships;
+ if(knowledge.length||Array.isArray(previous.character_knowledge)||Array.isArray(incoming.character_knowledge))merged.character_knowledge=knowledge;
+ return merged;
+}
 function saveState(db,{conversationId,turn,messages,state,confidence,provenance}){
  const start=messages.length?messages[0].sequence:null,end=messages.length?messages.at(-1).sequence:turn;
  db.exec('BEGIN IMMEDIATE');
  try{
+  const previous=readState(db,conversationId);
+  const mergedState=mergeSceneState(previous.state,state);
   db.prepare(`INSERT INTO scene_states(conversation_id,version,source_start_sequence,source_end_sequence,last_updated_sequence,state_json,confidence,provenance_json,updated_at)
    VALUES(?,1,?,?,?,?,?,?,?)
    ON CONFLICT(conversation_id) DO UPDATE SET version=scene_states.version+1,source_start_sequence=excluded.source_start_sequence,source_end_sequence=excluded.source_end_sequence,last_updated_sequence=excluded.last_updated_sequence,state_json=excluded.state_json,confidence=excluded.confidence,provenance_json=excluded.provenance_json,updated_at=excluded.updated_at`)
-   .run(conversationId,start,end,turn,JSON.stringify(state),confidence,JSON.stringify(provenance),new Date().toISOString());
-  persistEpisodicIndexes(db,conversationId,state,new Date().toISOString());
+   .run(conversationId,start,end,turn,JSON.stringify(mergedState),confidence,JSON.stringify(provenance),new Date().toISOString());
+  persistEpisodicIndexes(db,conversationId,mergedState,new Date().toISOString());
   const saved=readState(db,conversationId);db.exec('COMMIT');return {saved:saved.version>0&&saved.lastUpdatedSequence===turn,version:saved.version};
  }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
 }
