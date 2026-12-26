@@ -74,7 +74,7 @@ export function createSceneStateTracker({db,analyzeState=null,refreshEveryTurns=
   if(refreshScheduled)schedule(request.conversationId);
   return {state:cached.state,version:cached.version,lastUpdatedSequence:cached.lastUpdatedSequence,localSignals:signals,refreshScheduled,refreshInProgress:inFlight.has(request.conversationId)||scheduled.has(request.conversationId),lastError:lastErrors.get(request.conversationId)?.message??null};
  }
- async function refreshNow(input){prepare(input);return run(input.conversationId);}
+ async function refreshNow(input){const request=prepare(input);const pending=inFlight.get(request.conversationId);if(pending)await pending;return run(request.conversationId);}
  async function waitForIdle(id){while(inFlight.has(id)||scheduled.has(id)){if(inFlight.has(id))await inFlight.get(id);else await new Promise(resolve=>setImmediate(resolve));}return readState(db,id);}
  function getState(id){return readState(db,id);}
  return {observe,refreshNow,waitForIdle,getState};

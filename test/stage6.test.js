@@ -165,10 +165,10 @@ test('tracker saves a completed analysis then coalesces many newer observations'
  assert.equal(calls,2);
 });
 test('failed database read at refresh start is caught and later refreshes recover',async t=>{
- const {db,rows}=await fixture(t);let fail=true;
- const proxy=new Proxy(db,{get(target,property){if(property==='prepare')return (...args)=>{if(fail&&String(args[0]).includes('FROM scene_states')){fail=false;throw Error('temporary database read failure');}return target.prepare(...args);};const value=target[property];return typeof value==='function'?value.bind(target):value;}});
+ const {db,rows}=await fixture(t);let armed=false,fail=true;
+ const proxy=new Proxy(db,{get(target,property){if(property==='prepare')return (...args)=>{if(armed&&fail&&String(args[0]).includes('FROM scene_states')){fail=false;throw Error('temporary database read failure');}return target.prepare(...args);};const value=target[property];return typeof value==='function'?value.bind(target):value;}});
  const tracker=createSceneStateTracker({db:proxy});
- tracker.observe({conversationId:'chat-stage6',turn:1,messages:rows.slice(0,2)});fail=true;
+ tracker.observe({conversationId:'chat-stage6',turn:1,messages:rows.slice(0,2)});armed=true;
  await tracker.waitForIdle('chat-stage6');
  tracker.observe({conversationId:'chat-stage6',turn:2,messages:rows.slice(0,3)});
  await tracker.waitForIdle('chat-stage6');
