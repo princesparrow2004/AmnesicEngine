@@ -50,7 +50,14 @@ function persistEpisodicIndexes(db,conversationId,state,now){
 function mergeByKey(previous=[],incoming=[],keyOf){
  const merged=new Map();
  for(const item of Array.isArray(previous)?previous:[])if(item&&typeof item==='object')merged.set(keyOf(item),item);
- for(const item of Array.isArray(incoming)?incoming:[])if(item&&typeof item==='object')merged.set(keyOf(item),{...(merged.get(keyOf(item))??{}),...item});
+ for(const item of Array.isArray(incoming)?incoming:[])if(item&&typeof item==='object'){
+  const key=keyOf(item),prior=merged.get(key)??{},combined={...prior,...item};
+  for(const [field,value] of Object.entries(item))if(Array.isArray(value)&&Array.isArray(prior[field])){
+   const values=new Map([...prior[field],...value].map(entry=>[typeof entry==='string'?entry:JSON.stringify(entry),entry]));
+   combined[field]=[...values.values()];
+  }
+  merged.set(key,combined);
+ }
  return [...merged.values()];
 }
 function mergeSceneState(previous={},incoming={}){
