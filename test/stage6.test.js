@@ -326,7 +326,7 @@ test('context assembly carries evidence labels and formats unique original messa
 test('episodic retrieval obeys recent-window chronology and character filters',async t=>{
  const {db}=await fixture(t);
  db.prepare('INSERT INTO memory_events(conversation_id,event_key,description,participants_json,facts_json,source_sequences_json,source_message_ids_json,confidence,updated_at) VALUES(?,?,?,?,?,?,?,?,?)')
-  .run('chat-stage6','chronology','Hana first met the user and later returned to the academy',['Hana','user'].toString(),'[]','[1,8]','[]',0.9,new Date().toISOString());
+  .run('chat-stage6','chronology','Hana first met the user and later returned to the academy',JSON.stringify(['Hana','user']),'[]',JSON.stringify([1,8]),'[]',0.9,new Date().toISOString());
  const early=searchEvents(db,{query:'Hana academy',filters:{conversationId:'chat-stage6',maxSequence:5,participants:['Hana']}});
  assert.ok(early.length>0);
  assert.ok(early.every(hit=>hit.sequence<=5));
