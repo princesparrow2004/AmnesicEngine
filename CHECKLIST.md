@@ -358,7 +358,43 @@ Implementation PR: [#1 — Milestone 1: immutable archive and JSONL importer](ht
 - [x] Five-message contiguous context windows with source references, expansion, overlap merging, and deduplication.
 - [x] Retrieval regression tests for individual paths, filters, cosine adapter substitution, RRF, context windows, and archive source fidelity.
 - [x] Preserve Milestone 1.1 schema, importer, archive triggers, FTS integrity checks, and strict validation; do not restore the pre-hardening archive files from the feature branch.
-- [ ] Combined Node.js 22 and 24 CI verification against hardened `main`.
-- [ ] Merge PR #2 only after combined CI passes.
+- [x] Combined Node.js 22 and 24 CI verification against hardened `main` (CI run #51; both jobs passed).
+- [x] Merge PR #2 into `main` (merge commit `b8e98f589a1a7453cf6bea231f205039c5b3f746`).
 
 Implementation branch: `milestone-2-hybrid-retrieval`.
+
+
+## 16. Milestone 3 — Stage 6 Slot-Based Sticky Assembler & Asynchronous Scene Tracker
+
+- [x] Add a versioned SQLite migration for persistent sticky-slot identities and source-message references; do not duplicate archived dialogue into the slot cache.
+- [x] Implement deterministic slot assignment, stable ordering, configurable slot count/TTL/token budget, and exact-source rehydration.
+- [x] Keep TTL fixed from initial insertion; retrieval refreshes relevance diagnostics but never silently extends expiry.
+- [x] Implement explicit hard-shift and scene-key invalidation, expiry cleanup, and deterministic priority-based replacement.
+- [x] Record retained/added/replaced/expired/invalidated/evicted decisions for diagnostics.
+- [x] Implement a non-blocking Scene State Tracker with cached compact state, last-three-message local signals, configurable interval (default seven turns), and early major-shift detection.
+- [x] Keep rich analysis behind an optional asynchronous provider callback; local fallback remains available and generation never waits for it.
+- [x] Persist scene state atomically with monotonic turn/version guards; ignore stale completions and preserve last valid state on failure.
+- [x] Add regression tests for lexical multi-token matching, explicit quoted phrases, conversation-window reuse, stable anchor identity across context-window changes, slot stability/TTL/invalidation/budget replacement, asynchronous scheduling/failure, and stale-job protection.
+- [x] Run combined Node.js 22 and 24 CI (run #64; both jobs passed, including the superseded-refresh race regression) and preserve archive integrity.
+- [x] **Milestone 3 gate:** all Stage 6 and prior archive/retrieval tests pass on Node.js 22 and 24 after stress-audit fixes.
+
+Implementation branch: `milestone-3-sticky-assembler-scene-tracker`.
+
+**Milestone 3 boundary:** this stage provides the standalone engine's deterministic assembler and asynchronous state tracker. SillyTavern prompt placement/depth validation and the thin client extension remain in Milestone 4; no provider cache-hit guarantee is made.
+
+
+## 17. Milestone 3 Stress-Audit Hardening (PR #4 follow-up)
+
+- [x] Carry the fused RRF score onto each context window so normal `retrieve()` results can compete for sticky slots.
+- [x] Save completed scene analyses before coalescing the newest pending observation; never discard useful results solely because a later observation arrived.
+- [x] Add an expiry cooldown so an expired candidate cannot be reinserted in the same turn.
+- [x] Reject oversized candidates before any slot eviction; retain existing slots when the new candidate cannot fit.
+- [x] Use OR token matching for ordinary unquoted multi-word questions while preserving explicitly quoted phrase semantics.
+- [x] Merge overlapping candidate windows before slot assignment.
+- [x] Refresh priority for retained slots without resetting their original TTL.
+- [x] Catch database-read failures inside the scene refresh lifecycle and allow later refreshes to recover.
+- [x] Supply deterministic sequence fallbacks for scene-state source ranges when messages omit sequence.
+- [x] Support host rewind/branch turns without treating lower turn numbers as stale writes.
+- [x] Add end-to-end `retrieve() → assembleStickySlots()` coverage and regression tests for each reproduced stress case.
+- [x] Run the full suite on Node.js 22 and 24 (CI run #75; both jobs passed).
+- [x] **Stress-audit gate:** all blockers and reproduced secondary cases pass on both supported Node versions.

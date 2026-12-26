@@ -1,5 +1,4 @@
-export const SCHEMA_VERSION = 2;
-
+export const SCHEMA_VERSION = 4;
 const BASE_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -17,57 +16,36 @@ CREATE TABLE IF NOT EXISTS scene_blocks(id INTEGER PRIMARY KEY,conversation_id T
 CREATE INDEX IF NOT EXISTS idx_scene_blocks_range ON scene_blocks(conversation_id,start_sequence,end_sequence);
 CREATE TABLE IF NOT EXISTS scene_states(conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE RESTRICT,version INTEGER NOT NULL DEFAULT 0,source_start_sequence INTEGER,source_end_sequence INTEGER,last_updated_sequence INTEGER,state_json TEXT NOT NULL DEFAULT '{}',confidence REAL,provenance_json TEXT NOT NULL DEFAULT '{}',updated_at TEXT NOT NULL);
 `;
-
-const MIGRATIONS = [
-  { version: 1, apply(db) { db.exec(BASE_SCHEMA_SQL); } },
-  { version: 2, apply(db) {
-    db.exec(`
-      CREATE TRIGGER IF NOT EXISTS messages_reject_replacement
-      BEFORE INSERT ON messages
-      WHEN EXISTS (
-        SELECT 1 FROM messages
-        WHERE (conversation_id = NEW.conversation_id AND source_message_id = NEW.source_message_id)
-           OR (conversation_id = NEW.conversation_id AND sequence = NEW.sequence)
-      )
-      BEGIN
-        SELECT RAISE(ABORT, 'archived message identity or sequence already exists');
-      END;
-    `);
-  } }
+const MIGRATIONS=[
+ {version:1,apply(db){db.exec(BASE_SCHEMA_SQL);}},
+ {version:2,apply(db){db.exec(`
+ CREATE TRIGGER IF NOT EXISTS messages_reject_replacement BEFORE INSERT ON messages
+ WHEN EXISTS(SELECT 1 FROM messages WHERE (conversation_id=NEW.conversation_id AND source_message_id=NEW.source_message_id) OR (conversation_id=NEW.conversation_id AND sequence=NEW.sequence))
+ BEGIN SELECT RAISE(ABORT,'archived message identity or sequence already exists'); END;`);}},
+ {version:3,apply(db){db.exec(`
+ CREATE TABLE IF NOT EXISTS assembly_slots(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,slot_index INTEGER NOT NULL CHECK(slot_index>=0),window_key TEXT NOT NULL,scene_key TEXT,message_ids_json TEXT NOT NULL,window_meta_json TEXT NOT NULL,first_turn INTEGER NOT NULL CHECK(first_turn>=0),last_relevant_turn INTEGER NOT NULL CHECK(last_relevant_turn>=0),expires_at_turn INTEGER NOT NULL CHECK(expires_at_turn>first_turn),priority REAL NOT NULL DEFAULT 0,token_cost INTEGER NOT NULL CHECK(token_cost>0),created_at TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(conversation_id,slot_index),UNIQUE(conversation_id,window_key));
+ CREATE INDEX IF NOT EXISTS idx_assembly_slots_expiry ON assembly_slots(conversation_id,expires_at_turn);`);}},
+ {version:4,apply(db){db.exec(`
+ CREATE TABLE IF NOT EXISTS assembly_cooldowns(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE RESTRICT,window_key TEXT NOT NULL,cooldown_until_turn INTEGER NOT NULL,PRIMARY KEY(conversation_id,window_key));
+ CREATE INDEX IF NOT EXISTS idx_assembly_cooldowns_expiry ON assembly_cooldowns(conversation_id,cooldown_until_turn);`);}}
 ];
-
-export function initializeSchema(db) {
-  db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;');
-  const existing = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get();
-  if (!existing) {
-    // Probe FTS5 before creating any persistent schema, so unsupported builds get a useful error.
-    try { db.exec("CREATE VIRTUAL TABLE temp.__amnesic_fts_probe USING fts5(value); DROP TABLE temp.__amnesic_fts_probe;"); }
-    catch (error) {
-      const version = db.prepare('SELECT sqlite_version() AS version').get().version;
-      throw new Error('SQLite ' + version + ' lacks required FTS5 support. Use a Node.js build with FTS5 enabled.', { cause: error });
-    }
-  }
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);');
-    const current = db.prepare('SELECT COALESCE(MAX(version), 0) AS version FROM schema_migrations').get().version;
-    if (current > SCHEMA_VERSION) throw new Error('Database schema version ' + current + ' is newer than this AmnesicEngine version (' + SCHEMA_VERSION + '). Upgrade the application; refusing to modify the database.');
-    for (const migration of MIGRATIONS) {
-      const applied = db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version);
-      if (!applied) {
-        migration.apply(db);
-        db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run(migration.version);
-      }
-    }
-    db.exec('COMMIT');
-  } catch (error) { try { db.exec('ROLLBACK'); } catch {} throw error; }
+export function initializeSchema(db){
+ db.exec('PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;');
+ const existing=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='schema_migrations'").get();
+ if(!existing){try{db.exec("CREATE VIRTUAL TABLE temp.__amnesic_fts_probe USING fts5(value); DROP TABLE temp.__amnesic_fts_probe;");}catch(error){const version=db.prepare('SELECT sqlite_version() AS version').get().version;throw new Error('SQLite '+version+' lacks required FTS5 support. Use a Node.js build with FTS5 enabled.',{cause:error});}}
+ db.exec('BEGIN IMMEDIATE');
+ try{
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);');
+  const current=db.prepare('SELECT COALESCE(MAX(version),0) AS version FROM schema_migrations').get().version;
+  if(current>SCHEMA_VERSION)throw new Error('Database schema version '+current+' is newer than this AmnesicEngine version ('+SCHEMA_VERSION+'). Upgrade the application; refusing to modify the database.');
+  for(const migration of MIGRATIONS){if(!db.prepare('SELECT 1 FROM schema_migrations WHERE version=?').get(migration.version)){migration.apply(db);db.prepare("INSERT INTO schema_migrations(version,applied_at) VALUES(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").run(migration.version);}}
+  db.exec('COMMIT');
+ }catch(error){try{db.exec('ROLLBACK');}catch{}throw error;}
 }
-
-export function verifySQLiteCapabilities(db) {
-  const version = db.prepare('SELECT sqlite_version() AS version').get().version;
-  try { db.prepare('SELECT rowid FROM messages_fts LIMIT 0').all(); }
-  catch (error) { throw new Error('SQLite ' + version + ' lacks required FTS5 support. Use a Node.js build with FTS5 enabled.', { cause: error }); }
-  const recursive = db.prepare('PRAGMA recursive_triggers').get().recursive_triggers;
-  if (recursive !== 1) throw new Error('SQLite recursive triggers are required to protect the immutable archive.');
-  return { sqliteVersion: version, fts5: true, recursiveTriggers: true, schemaVersion: SCHEMA_VERSION };
+export function verifySQLiteCapabilities(db){
+ const version=db.prepare('SELECT sqlite_version() AS version').get().version;
+ try{db.prepare('SELECT rowid FROM messages_fts LIMIT 0').all();}catch(error){throw new Error('SQLite '+version+' lacks required FTS5 support. Use a Node.js build with FTS5 enabled.',{cause:error});}
+ const recursive=db.prepare('PRAGMA recursive_triggers').get().recursive_triggers;
+ if(recursive!==1)throw new Error('SQLite recursive triggers are required to protect the immutable archive.');
+ return {sqliteVersion:version,fts5:true,recursiveTriggers:true,schemaVersion:SCHEMA_VERSION};
 }
