@@ -331,7 +331,8 @@ async function onActivate() {
     if (!root) return;
     // SillyTavern wraps extension settings in its own popup on mobile.
     // Mark only the popup that actually contains this extension so global ST dialogs stay untouched.
-    stPopupHost = root.closest('.popup, dialog.popup, #dialogue_popup, [role="dialog"]');
+    stPopupHost = (target?.closest('.popup') || target?.closest('#dialogue_popup') || target?.closest('[role="dialog"]') || root.closest('.popup, dialog.popup, #dialogue_popup, [role="dialog"]'));
+    if (!stPopupHost && target) stPopupHost = target.closest('#extensions_settings, #extensions_settings2')?.parentElement?.closest('.popup');
     stPopupHost?.classList.add('ae-st-popup-host');
     modalElement = root.querySelector('.ae-modal');
     if (modalElement) document.body.appendChild(modalElement);
